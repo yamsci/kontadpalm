@@ -116,6 +116,9 @@ details summary{cursor:pointer;color:var(--leaf);font-size:15px;min-height:44px;
 .okmsg{color:#157a45;font-weight:600;font-size:15px}
 .msg{padding:16px;text-align:center;color:var(--muted)}
 .yield{display:grid;gap:6px;margin-top:10px;font-size:15px}
+.calrow{display:flex;gap:8px;flex-wrap:wrap}
+.calbtn{font:inherit;font-size:14px;min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--leaf);color:var(--leaf);background:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.calbtn.main{background:var(--leaf);color:#fff}
 #rmap{height:260px;border-radius:14px;border:1px solid var(--line);background:#dfe9d8;z-index:0;margin:10px 0}
 .ramp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
 .ramp:last-child{border-bottom:0}
@@ -274,6 +277,8 @@ th:{brand:"คนตัดปาล์ม",tagline:"รวยไม่ไหว�
  rKm:"{d} กม.",rNoPrice:"ยังไม่มีราคา",rPriceAt:"ราคา {d}",rMine:"ฉันขายได้ {p} บาท ({d})",rUse:"ใช้ราคานี้",rNav:"นำทาง",rCall:"โทร {n}",rDel:"ลบ",rBadgeMine:"ของฉัน",rBadgeDemo:"ตัวอย่าง",rBest:"ราคาดีสุด",
  rEmpty:"ยังไม่มีข้อมูลลานเทในระบบ เพิ่มลานเทที่คุณรู้จักได้ด้านล่าง",rPinFirst:"แตะแผนที่เพื่อวางหมุดลานเทก่อน",rNeedName:"ใส่ชื่อลานเท",rSaved:"บันทึกลานเทแล้ว",rUsed:"ใส่ราคา {p} บาท/กก. ของ {n} ในช่องคำนวณแล้ว",rStale:"ราคาเก่า",
  rCoordTxt:"หมุดลานเท: {lat}, {lon}",rCoordNone:"ยังไม่ได้วางหมุด",sRamp:"ขายที่ลานเท (ถ้ามี)",sRampNone:"— ไม่ระบุ —",rampCol:"ลานเท",
+ calAdd:"📅 เตือนในปฏิทิน",calG:"Google ปฏิทิน",calNext:"รอบตัดถัดไปของแปลงนี้คือ {d} เพิ่มการเตือนลงปฏิทินได้เลย",
+ calTitle:"ครบรอบตัดปาล์ม: {p}",calDesc:"ครบรอบตัดปาล์ม {p} (ตัดทุก {n} วัน ตัดล่าสุด {l})\nเปิดแอปคนตัดปาล์มเพื่อดูวันตัดที่แนะนำตามสภาพอากาศ: {u}",calHint:"เตือนหัวค่ำวันก่อนครบรอบ และเช้าวันครบรอบ",
  setTitle:"แปลงปาล์มของฉัน",addPlot:"＋ เพิ่มแปลง",editPlot:"แก้ไขแปลง",newPlot:"เพิ่มแปลงใหม่",fName:"ชื่อแปลง",fRai:"พื้นที่ (ไร่)",fInterval:"ตัดทุกกี่วัน",fLast:"ตัดครั้งล่าสุดเมื่อ",
  mTitle:"ปักหมุดตำแหน่งแปลง",mHint:"แตะบนแผนที่ หรือลากหมุดไปวางที่แปลง ไม่ต้องอยู่ที่สวนก็ตั้งได้",mGo:"ค้นหา",mSearchPh:"ชื่อหมู่บ้าน ตำบล หรือพิกัด",mSat:"🛰 ภาพดาวเทียม",mMap:"🗺 แผนที่ถนน",gpsHere:"📍 ที่ที่ยืนอยู่",gpsFail:"เปิดตำแหน่งไม่ได้ ใช้แผนที่หรือกรอกพิกัดเอง",
  manualCoords:"กรอกพิกัดเอง",fLat:"ละติจูด",fLon:"ลองจิจูด",mCoord:"หมุดแปลงอยู่ที่ {lat}, {lon}",mSearching:"กำลังค้นหา…",mNotFound:"ไม่พบสถานที่นี้ ลองพิมพ์ชื่อตำบลหรืออำเภอ",mFound:"พบ: {n} — เลื่อนหมุดให้ตรงแปลงอีกครั้ง",
@@ -312,6 +317,8 @@ en:{brand:"KonTadPalm",tagline:"Too rich to handle!",title:"KonTadPalm",refresh:
  rKm:"{d} km",rNoPrice:"No price yet",rPriceAt:"price {d}",rMine:"I sold at {p} THB ({d})",rUse:"Use this price",rNav:"Directions",rCall:"Call {n}",rDel:"Delete",rBadgeMine:"mine",rBadgeDemo:"sample",rBest:"best price",
  rEmpty:"No ramps in the list yet. Add ramps you know below.",rPinFirst:"Tap the map to pin the ramp first",rNeedName:"Enter the ramp name",rSaved:"Ramp saved",rUsed:"Put {p} THB/kg from {n} into the calculator",rStale:"old price",
  rCoordTxt:"Ramp pin: {lat}, {lon}",rCoordNone:"No pin yet",sRamp:"Sold at ramp (optional)",sRampNone:"— not set —",rampCol:"Ramp",
+ calAdd:"📅 Remind in calendar",calG:"Google Calendar",calNext:"Next harvest for this plot is {d}. Add a calendar reminder now.",
+ calTitle:"Palm harvest due: {p}",calDesc:"Harvest round due for {p} (every {n} days, last cut {l})\nOpen KonTadPalm for the weather-based cutting day: {u}",calHint:"Reminds the evening before and on the morning of the due date",
  setTitle:"My palm plots",addPlot:"＋ Add plot",editPlot:"Edit plot",newPlot:"New plot",fName:"Plot name",fRai:"Area (rai)",fInterval:"Harvest every (days)",fLast:"Last harvested on",
  mTitle:"Pin the plot location",mHint:"Tap the map or drag the pin onto your plot. You don't need to be there.",mGo:"Search",mSearchPh:"Village or coordinates",mSat:"🛰 Satellite",mMap:"🗺 Street map",gpsHere:"📍 Where I am",gpsFail:"Location unavailable; use the map or enter coordinates",
  manualCoords:"Enter coordinates manually",fLat:"Latitude",fLon:"Longitude",mCoord:"Plot pin at {lat}, {lon}",mSearching:"Searching…",mNotFound:"Place not found. Try a sub-district or district.",mFound:"Found: {n}. Adjust the pin onto your plot.",
@@ -452,10 +459,12 @@ function renderToday(){
     const pillSt=pl.dueIn<=0?(st==="NEUTRAL"?"CAUTION":st):"NEUTRAL";
     html+=`<div class="plot"><div><div class="nm">${esc(plotName(p,i))}</div><div class="due">${esc(t("lastCut",{d:fmtDay(p.last),n:p.interval}))}</div></div>
       <span class="pill p${pillSt}">${esc(dueTxt)}</span>
-      <div class="rec r${st}">${esc(rec)}${-pl.dueIn>=CFG.overdueWarn?`<div style="margin-top:4px;font-weight:600">${esc(t("overdueWarn"))}</div>`:""}</div></div>`;
+      <div class="rec r${st}">${esc(rec)}${-pl.dueIn>=CFG.overdueWarn?`<div style="margin-top:4px;font-weight:600">${esc(t("overdueWarn"))}</div>`:""}</div>
+      ${pl.dueIn>=0?calButtons(p,pl.due):""}</div>`;
   });
   const w=mainWx();
   $("plotsToday").innerHTML=(w&&w.offline?`<div class="offline">${esc(t("offline"))}</div>`:"")+html;
+  bindCal($("plotsToday"));
   const wet=!!(w&&w.days[w.todayIdx].rain>=CFG.lightMm);document.querySelector(".scene").classList.toggle("wet",wet);document.querySelector("header").classList.toggle("wet",wet);
   if(!w){$("fertCard").innerHTML=`<div class="msg">${esc(t("fetchFail"))}</div>`;$("droughtCard").innerHTML="";return;}
   // ปุ๋ย
@@ -519,7 +528,10 @@ $("sSave").onclick=()=>{
   list.push({id:Date.now().toString(36),date,plot:pid,plotName:plotName(p),...lastCalc,amount:+amount.toFixed(2),note:$("sNote").value.trim(),ramp:rp?rp.id:"",rampName:rp?rp.name:""});
   store.set("income",list);
   if(date>p.last){p.last=date;store.set("plots",plots);}
-  $("sMsg").style.color="";$("sMsg").textContent=t("sSaved",{v:baht(amount),p:plotName(p)});
+  $("sMsg").style.color="";
+  const nextDue=addDays(p.last,+p.interval);
+  $("sMsg").innerHTML=`${esc(t("sSaved",{v:baht(amount),p:plotName(p)}))}<div style="margin-top:8px;font-weight:400;color:var(--ink)">${esc(t("calNext",{d:fmtDay(nextDue)}))}</div>${calButtons(p,nextDue)}`;
+  bindCal($("sMsg"));
   $("sNote").value="";sAmtTouched=false;renderCalc();renderToday();renderIncome();renderPlotList();renderRamps();
 };
 
@@ -616,6 +628,31 @@ $("rSave").onclick=()=>{
   $("rCoord").textContent=t("rCoordNone");$("rMsg").textContent=t("rSaved");$("addRampBox").open=false;renderRamps();
 };
 
+// ---- เตือนรอบตัดในปฏิทินของมือถือ (.ics) หรือ Google Calendar — ไม่ต้องมีเซิร์ฟเวอร์
+const APP_URL=location.origin+location.pathname;
+function nextDueFrom(p){let d=addDays(p.last,+p.interval);const td=todayISO();while(d<td)d=addDays(d,+p.interval);return d;}
+function calButtons(p,due){return `<div class="calrow"><button type="button" class="calbtn main" data-ics="${esc(p.id)}" data-due="${esc(due)}">${esc(t("calAdd"))}</button>
+  <a class="calbtn" href="${esc(gcalUrl(p,due))}" target="_blank" rel="noopener">${esc(t("calG"))}</a></div><div class="note" style="margin:4px 0 0;font-size:13px">${esc(t("calHint"))}</div>`;}
+function calText(p,due){return {title:t("calTitle",{p:plotName(p)}),desc:t("calDesc",{p:plotName(p),n:p.interval,l:fmtDay(p.last),u:APP_URL})};}
+// เวลาในไฟล์เป็น UTC: 06:00–07:00 น. เวลาไทย = 23:00–00:00 UTC ของวันก่อนหน้า
+const utcStamp=(dateISO,hourBkk)=>{const d=new Date(dateISO+"T00:00:00+07:00");d.setUTCHours(d.getUTCHours()+hourBkk);return d.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"")};
+function gcalUrl(p,due){const c=calText(p,due);return "https://calendar.google.com/calendar/render?"+new URLSearchParams({action:"TEMPLATE",text:c.title,details:c.desc,dates:`${utcStamp(due,6)}/${utcStamp(due,7)}`,ctz:"Asia/Bangkok"});}
+function icsFor(p,due){
+  const c=calText(p,due),e=v=>String(v).replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n");
+  const fold=l=>{const out=[];let cur="";for(const ch of l){if(new TextEncoder().encode(cur+ch).length>73){out.push(cur);cur=" "+ch;}else cur+=ch;}out.push(cur);return out.join("\r\n");};
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//KonTadPalm//TH","CALSCALE:GREGORIAN","METHOD:PUBLISH","BEGIN:VEVENT",
+    `UID:kontadpalm-${p.id}-${due}@kontadpalm`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"")}`,
+    `DTSTART:${utcStamp(due,6)}`,`DTEND:${utcStamp(due,7)}`,`SUMMARY:${e(c.title)}`,`DESCRIPTION:${e(c.desc)}`,`URL:${APP_URL}`,
+    "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${e(c.title)}`,"TRIGGER:-PT12H","END:VALARM",
+    "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${e(c.title)}`,"TRIGGER:PT0M","END:VALARM",
+    "END:VEVENT","END:VCALENDAR"].map(fold).join("\r\n")+"\r\n";
+}
+function bindCal(root){root.querySelectorAll("[data-ics]").forEach(b=>b.onclick=()=>{
+  const p=plots.find(x=>x.id===b.dataset.ics);if(!p)return;const due=b.dataset.due;
+  const blob=new Blob([icsFor(p,due)],{type:"text/calendar;charset=utf-8"}),url=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=url;a.download=`kontadpalm-${due}.ics`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},4000);});}
+
 // ---- บันทึก: สรุปรายเดือน/รายปี + ผลผลิตต่อไร่
 let incMode="month",incYear=new Date().getFullYear(),pendingDel=null,showAllInc=false;
 function renderIncome(){
@@ -658,7 +695,9 @@ $("csvBtn").onclick=()=>{
 let editId=plots[0].id,delPending=false;
 function renderPlotList(){
   $("plotList").innerHTML=plots.map((p,i)=>`<div class="pitem"><div><b>${esc(plotName(p,i))}</b><div class="meta">${esc(num(p.rai)?p.rai+(LANG==="th"?" ไร่ · ":" rai · "):"")}${esc(t("lastCut",{d:fmtDay(p.last),n:p.interval}))}</div></div>
-    <button type="button" class="btn ${p.id===editId?"":"alt "}sm" data-edit="${esc(p.id)}">${esc(LANG==="th"?"แก้ไข":"Edit")}</button></div>`).join("");
+    <button type="button" class="btn ${p.id===editId?"":"alt "}sm" data-edit="${esc(p.id)}">${esc(LANG==="th"?"แก้ไข":"Edit")}</button>
+    <div style="grid-column:1/-1">${calButtons(p,nextDueFrom(p))}</div></div>`).join("");
+  bindCal($("plotList"));
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editId=b.dataset.edit;delPending=false;fillPlotForm();renderPlotList();$("plotForm").scrollIntoView({behavior:"smooth"});});
   fillPlotSelect();
 }
