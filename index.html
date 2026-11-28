@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b5420f">
+<meta name="description" content="คนตัดปาล์ม — รวยไม่ไหวแล้ว">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="คนตัดปาล์ม">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>คนตัดปาล์ม</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--
+  แอป "คนตัดปาล์ม" — รวยไม่ไหวแล้ว (ต้นแบบ)
+  - หลายแปลง แต่ละแปลงมีรอบตัด (ทุกกี่วัน) และวันที่ตัดครั้งล่าสุด
+  - ประเมินวันตัดปาล์ม จังหวะใส่ปุ๋ย และภาวะขาดน้ำ จากพยากรณ์/ข้อมูลฝนรายวันของ Open-Meteo
+  - ราคาปาล์มทะลายจาก prices.json (อัปเดตอัตโนมัติด้วย GitHub Actions)
+  - บันทึกการขาย → อัปเดตวันที่ตัดล่าสุดของแปลงให้อัตโนมัติ และสรุปรายเดือน/รายปี
+  - เกณฑ์ทุกค่าใน CFG เป็นค่าตั้งต้นสำหรับทดลอง ควรปรับร่วมกับผู้เชี่ยวชาญ
+-->
+<style>
+:root{--forest:#6b2a10;--leaf:#b5420f;--palm:#c2410c;--ffb:#e0682b;--cream:#fdf0e3;--card:#fff;--ink:#17201b;--muted:#56645b;--line:#f0e2d4;
+--go:#1e9e5a;--go-bg:#e4f5eb;--ca:#d99a00;--ca-bg:#fdf3d6;--no:#d23b2e;--no-bg:#fbe3e0;--rain:#2f7fd1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff8f1;color:var(--ink);font:17px/1.6 "IBM Plex Sans Thai Looped","Sarabun",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.app{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+header{position:relative;overflow:hidden;background:linear-gradient(180deg,#7a2a0c 0%,#a8400f 38%,#d0601f 72%,#e2803a 100%);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 18px 128px}
+header>*:not(.scene){position:relative;z-index:1;text-shadow:0 1px 3px rgba(60,15,0,.45)}
+.scene{position:absolute;left:0;right:0;bottom:0;width:100%;height:230px;z-index:0}
+.scene .rain{display:none}.scene.wet .rain{display:block}.scene.wet .sun{opacity:.15}
+@media (prefers-reduced-motion:no-preference){.scene.wet .rain{animation:fall 1.2s linear infinite}}
+@keyframes fall{from{transform:translate(0,-40px)}to{transform:translate(-10px,0)}}
+.brand{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.15)}
+.brand b{font-size:22px}.brand>span{font-size:15px;color:#fff;font-weight:600;flex:1 1 150px}
+.lang{margin-left:auto;align-self:center;background:#fff;color:#8a2e0c;text-shadow:none;border:0;border-radius:999px;min-width:52px;min-height:36px;padding:4px 12px;font:inherit;font-size:14px;font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.place{font-weight:600;font-size:19px}.sub{color:#ffeedd;font-size:15px}
+.btn-ghost{background:rgba(70,20,5,.5);border:0;color:#fff;border-radius:999px;padding:10px 14px;font:inherit;font-size:14px;min-height:44px}
+main{flex:1;padding:0 14px 100px;margin-top:-56px;position:relative;z-index:2}
+.card{background:var(--card);border-radius:18px;padding:16px;border:1px solid var(--line)}
+.hero{border:0;box-shadow:0 8px 24px rgba(160,60,10,.18)}
+h2{font-size:20px;margin:24px 4px 10px}
+.view{display:none}.view.on{display:block}
+.view>h2:first-child{color:#fff;margin-top:6px;text-shadow:0 1px 6px rgba(40,10,0,.7)}
+.ctitle{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;margin-bottom:8px}
+.ctitle svg{flex:none}
+.plot{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0;border-bottom:1px solid var(--line)}
+.plot .pill{justify-self:start;white-space:normal}
+.plot:last-child{border-bottom:0;padding-bottom:0}.plot:first-of-type{padding-top:4px}
+.plot .nm{font-weight:700;font-size:18px}.plot .due{font-size:15px;color:var(--muted)}
+.plot .rec{grid-column:1/-1;border-radius:12px;padding:9px 12px;font-size:16px}
+.pill{font-size:15px;font-weight:600;padding:4px 12px;border-radius:999px;white-space:nowrap;align-self:start}
+.pGO{background:var(--go-bg);color:#157a45}.pCAUTION{background:var(--ca-bg);color:#8a6100}.pNO{background:var(--no-bg);color:#b3261e}.pNEUTRAL{background:#eef0ec;color:var(--muted)}
+.rGO{background:var(--go-bg)}.rCAUTION{background:var(--ca-bg)}.rNO{background:var(--no-bg)}.rNEUTRAL{background:#f1f2ee}
+.big{font-size:30px;font-weight:700;line-height:1.2}
+.gGO{color:#157a45}.gCAUTION{color:#8a6100}.gNO{color:#b3261e}
+.reason{border-radius:12px;padding:9px 12px;font-size:16px;margin-top:8px}
+.note{margin-top:10px;font-size:15px;color:var(--muted)}
+.meter{display:grid;gap:8px;margin-top:10px}
+.mrow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.mrow .track{height:14px;background:#eef0ec;border-radius:7px;overflow:hidden}.track i{display:block;height:100%;border-radius:7px}
+.mrow b{white-space:nowrap;font-size:15px}
+.days{display:grid;gap:8px}
+.day{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.day .dt{white-space:nowrap;font-weight:700}
+.day .wx{font-size:15px;color:var(--muted)}
+.day .tags{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.tag{font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.form{display:grid;gap:12px}
+label{font-size:15px;color:var(--muted);display:grid;gap:4px}
+input,select{font:inherit;font-size:17px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;min-height:44px;background:#fff;color:var(--ink);width:100%}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.btn{background:var(--leaf);color:#fff;border:0;border-radius:14px;padding:12px 16px;font:inherit;font-weight:600;min-height:48px}
+.btn.alt{background:#fff;color:var(--leaf);border:1px solid var(--leaf)}
+.btn.sm{min-height:44px;padding:8px 12px;font-size:15px}
+.result{background:var(--forest);color:#fff;border-radius:18px;padding:16px}
+.result .big{font-size:34px}.result .sub2{color:#ffe6d2;font-size:15px}
+.price-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px}
+.price-row b{font-size:30px;white-space:nowrap}.up{color:#157a45}.down{color:#b3261e}.flat{color:var(--muted)}
+.offline{background:#fdf3d6;color:#6b4c00;border-radius:12px;padding:8px 12px;font-size:14px;margin-bottom:10px}
+.mapbox{display:grid;gap:8px}
+.msearch{display:grid;grid-template-columns:1fr auto;gap:8px}
+#map{height:300px;border-radius:14px;border:1px solid var(--line);background:#dfe9d8;z-index:0}
+.leaflet-container{font:inherit;font-size:14px}
+.maptools{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.coord{font-size:15px;background:#fdeee0;border-radius:10px;padding:8px 12px}
+.pin svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+details summary{cursor:pointer;color:var(--leaf);font-size:15px;min-height:44px;display:flex;align-items:center}
+.plist{display:grid;gap:8px}
+.pitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fff}
+.pitem .meta{font-size:14px;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kpi{background:var(--cream);border-radius:12px;padding:10px 6px;text-align:center}
+.kpi b{display:block;font-size:19px;line-height:1.25;white-space:nowrap}.kpi span{font-size:14px;color:var(--muted)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--cream);border-radius:12px;padding:4px;gap:4px;margin:12px 0 8px}
+.seg button{border:0;background:none;border-radius:9px;min-height:40px;font:inherit;font-size:15px;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.yearnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0}
+.yearnav button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:20px;color:var(--leaf)}
+.brow{display:grid;grid-template-columns:72px minmax(0,1fr);gap:2px 10px;align-items:center;padding:6px 0}
+.brow .lbl{font-size:15px}.brow .val{font-size:14px;color:var(--muted);grid-column:2}
+.brow .track{height:14px;background:#f6e7da;border-radius:7px;overflow:hidden}.brow .track i{background:var(--ffb)}
+.brow.zero .lbl{color:#8a958f}
+.inc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.inc-row:last-child{border-bottom:0}.inc-row .amt{font-weight:700;font-size:18px;text-align:right;white-space:nowrap}
+.inc-row .meta{font-size:14px;color:var(--muted)}.inc-row .r{display:grid;justify-items:end;align-content:start;gap:6px}
+.del{border:1px solid var(--line);background:#fff;color:#b3261e;border-radius:10px;min-height:36px;padding:4px 10px;font:inherit;font-size:14px}
+.del.confirm{background:#b3261e;color:#fff;border-color:#b3261e}
+.mhead{font-weight:600;font-size:15px;color:var(--leaf);padding:12px 0 2px}
+.okmsg{color:#157a45;font-weight:600;font-size:15px}
+.msg{padding:16px;text-align:center;color:var(--muted)}
+.yield{display:grid;gap:6px;margin-top:10px;font-size:15px}
+#rmap{height:260px;border-radius:14px;border:1px solid var(--line);background:#dfe9d8;z-index:0;margin:10px 0}
+.ramp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.ramp:last-child{border-bottom:0}
+.ramp .nm{font-weight:700;font-size:17px}.ramp .meta{font-size:14px;color:var(--muted)}
+.ramp .pr{text-align:right}.ramp .pr b{font-size:24px;white-space:nowrap;display:block;line-height:1.2}
+.ramp .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.ramp .acts a,.ramp .acts button{font:inherit;font-size:14px;min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--leaf);color:var(--leaf);background:#fff;text-decoration:none;display:inline-flex;align-items:center}
+.ramp .acts .use{background:var(--leaf);color:#fff}
+.ramp.best{background:linear-gradient(90deg,#fff6ec,transparent);border-radius:12px;padding-left:8px;padding-right:8px}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:#ffe3cf;color:#9a3d0d;margin-left:6px;vertical-align:2px}
+.badge.mine{background:#e4f5eb;color:#157a45}.badge.demo{background:#eef0ec;color:var(--muted)}
+.rmark{width:26px;height:26px;border-radius:50%;background:#e0682b;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700}
+nav{position:fixed;z-index:1100;bottom:0;left:0;right:0;background:#fff;border-top:2px solid #f3d9c2;display:flex;justify-content:center}
+nav div{display:grid;grid-template-columns:repeat(5,1fr);width:100%;max-width:480px}
+nav button{background:none;border:0;font:inherit;font-size:14px;padding:10px 0 calc(14px + env(safe-area-inset-bottom));color:var(--muted);min-height:56px}
+nav button.on{color:var(--leaf);font-weight:700}
+nav svg{display:block;margin:0 auto 2px}
+#installBox{display:none}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #f2a25c;outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs>
+<radialGradient id="fA" cx=".45" cy=".35" r=".75"><stop offset="0" stop-color="#c0461a"/><stop offset=".6" stop-color="#7d200d"/><stop offset="1" stop-color="#3d0f06"/></radialGradient>
+<radialGradient id="fB" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#ffcf6a"/><stop offset=".55" stop-color="#f07a22"/><stop offset="1" stop-color="#a8320d"/></radialGradient>
+<radialGradient id="fC" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#ffb04a"/><stop offset=".55" stop-color="#e4561a"/><stop offset="1" stop-color="#8f250c"/></radialGradient>
+<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a2a0c" stop-opacity=".85"/><stop offset="1" stop-color="#7a2a0c" stop-opacity="0"/></linearGradient>
+</defs><circle class="sun" cx="300" cy="70" r="46" fill="#ffd27a" opacity=".35"/><circle class="sun" cx="300" cy="70" r="26" fill="#ffe29a" opacity=".8"/><g transform="translate(-30 120) rotate(-6)"><path d="M0 0 Q120.0 -43.199999999999996 240 -12.0" stroke="#6f9a45" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M24.0 -15.2 q17.5 -27.5 44.9 -37.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M24.0 -15.2 q17.5 22.5 44.9 30.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M48.0 -27.3 q20.2 -31.7 51.8 -43.2" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M48.0 -27.3 q20.2 25.9 51.8 34.6" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M72.0 -36.3 q22.8 -35.9 58.8 -49.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M72.0 -36.3 q22.8 29.4 58.8 39.2" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M96.0 -42.1 q25.5 -40.1 65.7 -54.7" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M96.0 -42.1 q25.5 32.8 65.7 43.8" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M120.0 -44.9 q25.5 -40.1 65.7 -54.7" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M120.0 -44.9 q25.5 32.8 65.7 43.8" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M144.0 -44.5 q22.8 -35.9 58.8 -49.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M144.0 -44.5 q22.8 29.4 58.8 39.2" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M168.0 -41.1 q20.2 -31.7 51.8 -43.2" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M168.0 -41.1 q20.2 25.9 51.8 34.6" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M192.0 -34.5 q17.5 -27.5 44.9 -37.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M192.0 -34.5 q17.5 22.5 44.9 30.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M216.0 -24.8 q14.8 -23.2 38.0 -31.7" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M216.0 -24.8 q14.8 19.0 38.0 25.3" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/></g><g transform="translate(440 110) rotate(190)"><path d="M0 0 Q115.0 -41.4 230 -11.5" stroke="#6f9a45" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M23.0 -14.6 q16.7 -26.3 43.1 -35.9" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M23.0 -14.6 q16.7 21.5 43.1 28.7" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M46.0 -26.1 q19.3 -30.4 49.7 -41.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M46.0 -26.1 q19.3 24.8 49.7 33.1" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M69.0 -34.7 q21.9 -34.4 56.3 -46.9" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M69.0 -34.7 q21.9 28.2 56.3 37.5" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M92.0 -40.4 q24.5 -38.5 62.9 -52.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M92.0 -40.4 q24.5 31.5 62.9 42.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M115.0 -43.0 q24.5 -38.5 62.9 -52.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M115.0 -43.0 q24.5 31.5 62.9 42.0" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M138.0 -42.7 q21.9 -34.4 56.3 -46.9" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M138.0 -42.7 q21.9 28.2 56.3 37.5" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M161.0 -39.3 q19.3 -30.4 49.7 -41.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M161.0 -39.3 q19.3 24.8 49.7 33.1" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M184.0 -33.0 q16.7 -26.3 43.1 -35.9" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M184.0 -33.0 q16.7 21.5 43.1 28.7" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M207.0 -23.8 q14.2 -22.3 36.4 -30.4" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round" opacity=".9"/><path d="M207.0 -23.8 q14.2 18.2 36.4 24.3" stroke="#6f9a45" stroke-width="1.9" fill="none" stroke-linecap="round"/></g><g transform="translate(312 172) scale(1.0)"><ellipse cx="0" cy="4" rx="50" ry="46" fill="#3a140a" opacity=".55"/><path d="M-4 -44 q4 -16 14 -24" stroke="#5b3a1e" stroke-width="7" fill="none" stroke-linecap="round"/><g transform="translate(0.5 -43.3) rotate(1)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.5 -43.0) rotate(-1)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-1.3 -33.9) rotate(-2)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(18.1 -33.5) rotate(28)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-28.8 -33.1) rotate(-41)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-11.0 -32.9) rotate(-19)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-20.6 -32.6) rotate(-32)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(9.4 -31.7) rotate(17)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(29.3 -31.3) rotate(43)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-27.3 -24.7) rotate(-48)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(28.8 -24.6) rotate(49)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-10.6 -24.5) rotate(-23)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(36.9 -24.2) rotate(57)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-18.0 -24.0) rotate(-37)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(19.5 -23.7) rotate(39)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-38.0 -23.6) rotate(-58)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(8.6 -23.1) rotate(20)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.6 -22.4) rotate(-1)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(18.8 -15.1) rotate(51)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(9.4 -14.6) rotate(33)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-26.2 -14.6) rotate(-61)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-42.8 -14.2) rotate(-72)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(33.7 -14.0) rotate(67)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-9.4 -13.8) rotate(-34)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-35.3 -13.7) rotate(-69)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(42.0 -13.5) rotate(72)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-16.5 -13.4) rotate(-51)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(25.8 -13.2) rotate(63)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(0.1 -12.9) rotate(0)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(28.4 -5.3) rotate(79)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-35.4 -5.2) rotate(-82)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-18.0 -4.8) rotate(-75)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(44.3 -4.8) rotate(84)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-44.9 -4.4) rotate(-84)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-26.8 -4.4) rotate(-81)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.1 -4.2) rotate(-1)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(36.2 -4.2) rotate(83)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(7.8 -4.1) rotate(63)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-8.1 -3.3) rotate(-68)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(18.7 -3.2) rotate(80)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-46.7 3.5) rotate(266)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(37.9 3.6) rotate(95)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(44.7 3.9) rotate(95)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-28.5 3.9) rotate(262)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(17.6 4.4) rotate(104)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-10.4 4.5) rotate(247)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-37.9 5.5) rotate(262)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(10.1 5.8) rotate(120)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-18.6 5.8) rotate(253)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(0.1 5.8) rotate(179)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(27.0 5.8) rotate(102)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(9.2 12.7) rotate(144)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-34.4 13.3) rotate(249)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(34.4 13.7) rotate(112)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-27.5 13.8) rotate(243)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-44.2 14.0) rotate(252)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-17.7 14.2) rotate(231)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(0.0 14.4) rotate(180)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(42.2 14.4) rotate(109)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-7.3 14.6) rotate(207)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(18.5 14.8) rotate(129)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(27.1 14.9) rotate(119)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-19.6 22.0) rotate(222)"><ellipse rx="5.4" ry="7.0" fill="url(#fC)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-39.6 22.0) rotate(241)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(37.8 22.2) rotate(120)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(19.5 22.3) rotate(139)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-11.1 22.3) rotate(206)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-29.6 22.3) rotate(233)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(27.9 22.9) rotate(129)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-1.2 22.9) rotate(183)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(8.1 24.5) rotate(162)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-10.9 31.5) rotate(199)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(29.0 31.6) rotate(137)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(10.6 31.7) rotate(161)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.5 32.0) rotate(181)"><ellipse rx="5.4" ry="7.0" fill="url(#fB)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-19.4 32.6) rotate(211)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(17.8 34.0) rotate(152)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-27.9 34.1) rotate(219)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(0.1 40.6) rotate(180)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><g transform="translate(0.1 43.4) rotate(180)"><ellipse rx="5.4" ry="7.0" fill="url(#fA)"/><ellipse cy="-4.3" rx="2.7" ry="2.1" fill="#2a0f08" opacity=".75"/></g><path d="M-31.1 -28.0 l-5.0 -4.9" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M35.4 -23.4 l5.7 -4.1" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M23.5 -33.6 l3.8 -5.9" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-43.3 5.1 l-7.0 0.9" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-25.0 -32.7 l-4.0 -5.8" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M13.4 -38.0 l2.2 -6.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M37.6 20.3 l6.1 3.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-23.3 -33.8 l-3.7 -6.0" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M36.9 -21.4 l5.9 -3.8" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M8.8 -39.1 l1.4 -6.9" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M0.0 -39.9 l0.0 -7.0" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-43.3 5.5 l-7.0 1.0" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M19.0 35.9 l3.1 6.3" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M10.6 -38.7 l1.7 -6.8" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/></g><g transform="translate(390 150) scale(1.0)"><ellipse cx="0" cy="4" rx="38" ry="36" fill="#3a140a" opacity=".55"/><path d="M-4 -34 q4 -16 14 -24" stroke="#5b3a1e" stroke-width="7" fill="none" stroke-linecap="round"/><g transform="translate(1.4 -32.3) rotate(3)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.5 -31.1) rotate(-1)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-5.9 -23.9) rotate(-14)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-13.6 -23.8) rotate(-30)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(25.2 -22.4) rotate(48)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(6.0 -21.9) rotate(15)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(13.2 -21.9) rotate(31)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-24.1 -21.5) rotate(-48)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-23.0 -15.2) rotate(-57)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(14.1 -14.6) rotate(44)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(21.2 -14.3) rotate(56)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-31.2 -13.6) rotate(-66)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(29.9 -13.5) rotate(66)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-11.8 -13.3) rotate(-42)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(4.2 -12.6) rotate(18)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-4.3 -12.4) rotate(-19)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(16.9 -6.0) rotate(70)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(25.1 -5.5) rotate(78)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-34.4 -4.8) rotate(-82)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-17.3 -4.7) rotate(-75)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(8.4 -4.5) rotate(62)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(32.2 -3.7) rotate(83)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-8.2 -3.4) rotate(-68)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-26.3 -3.3) rotate(-83)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.2 -3.3) rotate(-4)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(7.7 3.9) rotate(117)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(34.9 4.4) rotate(97)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-34.6 4.5) rotate(263)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(17.6 4.6) rotate(105)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-17.3 4.6) rotate(255)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-24.6 4.7) rotate(259)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-1.2 4.8) rotate(194)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(25.4 5.4) rotate(102)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-8.2 5.4) rotate(237)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(31.7 12.6) rotate(112)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(14.5 13.0) rotate(132)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-30.4 13.7) rotate(246)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-13.3 13.8) rotate(224)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-21.9 14.3) rotate(237)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(5.0 14.8) rotate(161)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-4.5 15.0) rotate(196)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(22.1 15.0) rotate(124)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(24.3 21.8) rotate(132)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-15.6 22.1) rotate(215)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-24.9 22.7) rotate(228)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-6.0 23.4) rotate(194)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(13.2 23.5) rotate(151)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(5.6 24.0) rotate(167)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.8 33.4) rotate(181)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(1.1 33.4) rotate(178)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><path d="M-32.2 -2.3 l-6.7 -0.5" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M29.7 11.9 l6.2 2.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M32.2 -2.8 l6.7 -0.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M7.7 -29.5 l1.6 -6.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M31.8 -5.4 l6.7 -1.2" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M25.5 18.6 l5.3 4.1" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-3.2 30.3 l-0.7 6.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M31.3 7.5 l6.6 1.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M5.9 -29.9 l1.2 -6.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-4.1 30.1 l-0.9 6.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M22.2 22.1 l4.6 4.9" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-28.5 14.3 l-6.0 3.2" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M27.4 -16.1 l5.7 -3.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M13.6 -27.6 l2.8 -6.1" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/></g><g transform="translate(40 196) scale(1.0)"><ellipse cx="0" cy="4" rx="34" ry="30" fill="#3a140a" opacity=".55"/><path d="M-4 -28 q4 -16 14 -24" stroke="#5b3a1e" stroke-width="7" fill="none" stroke-linecap="round"/><g transform="translate(-0.7 -27.1) rotate(-2)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(1.3 -25.8) rotate(3)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(23.4 -18.6) rotate(52)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-4.7 -18.6) rotate(-14)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(14.3 -18.6) rotate(38)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-21.8 -18.6) rotate(-50)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(5.8 -16.9) rotate(19)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-14.7 -16.8) rotate(-41)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(17.8 -10.0) rotate(61)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(8.6 -9.8) rotate(41)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-8.1 -9.4) rotate(-41)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(27.4 -9.2) rotate(71)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-27.2 -8.8) rotate(-72)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-1.1 -8.6) rotate(-7)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-19.3 -8.5) rotate(-66)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(13.0 -0.9) rotate(86)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-5.7 -0.7) rotate(-83)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-13.8 -0.5) rotate(-88)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-22.1 0.0) rotate(270)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(2.8 0.7) rotate(104)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-30.6 0.8) rotate(269)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(28.8 1.0) rotate(92)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(21.4 1.3) rotate(93)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(27.8 7.3) rotate(105)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(1.4 8.2) rotate(170)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-17.9 8.3) rotate(245)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(19.3 8.4) rotate(114)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-28.5 8.7) rotate(253)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-9.4 9.2) rotate(226)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(10.4 9.3) rotate(132)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-23.5 16.0) rotate(236)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-5.5 16.1) rotate(199)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-12.7 16.6) rotate(217)"><ellipse rx="5.2" ry="6.8" fill="url(#fC)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(13.9 16.7) rotate(140)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(21.6 16.7) rotate(128)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(5.5 18.4) rotate(163)"><ellipse rx="5.2" ry="6.8" fill="url(#fB)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.1 25.0) rotate(180)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><g transform="translate(-0.2 25.3) rotate(180)"><ellipse rx="5.2" ry="6.8" fill="url(#fA)"/><ellipse cy="-4.2" rx="2.6" ry="2.0" fill="#2a0f08" opacity=".75"/></g><path d="M-2.5 24.6 l-0.6 6.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M24.1 13.2 l5.7 3.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-23.0 14.6 l-5.5 4.0" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M27.5 6.4 l6.5 1.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M28.2 3.5 l6.7 1.0" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-9.5 23.3 l-2.3 6.4" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M3.1 24.6 l0.7 6.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-24.5 -12.7 l-5.8 -3.5" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-28.0 -4.5 l-6.6 -1.2" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M0.1 -24.7 l0.0 -6.8" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-15.6 -20.6 l-3.7 -5.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-6.0 -24.1 l-1.4 -6.6" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M20.7 -17.0 l4.9 -4.7" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/><path d="M-21.9 15.8 l-5.2 4.3" stroke="#3b2414" stroke-width="1.4" stroke-linecap="round"/></g><g transform="translate(-20 230) rotate(-12)"><path d="M0 0 Q115.0 -41.4 230 -11.5" stroke="#2f5f26" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M23.0 -14.6 q16.7 -26.3 43.1 -35.9" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M23.0 -14.6 q16.7 21.5 43.1 28.7" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M46.0 -26.1 q19.3 -30.4 49.7 -41.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M46.0 -26.1 q19.3 24.8 49.7 33.1" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M69.0 -34.7 q21.9 -34.4 56.3 -46.9" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M69.0 -34.7 q21.9 28.2 56.3 37.5" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M92.0 -40.4 q24.5 -38.5 62.9 -52.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M92.0 -40.4 q24.5 31.5 62.9 42.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M115.0 -43.0 q24.5 -38.5 62.9 -52.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M115.0 -43.0 q24.5 31.5 62.9 42.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M138.0 -42.7 q21.9 -34.4 56.3 -46.9" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M138.0 -42.7 q21.9 28.2 56.3 37.5" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M161.0 -39.3 q19.3 -30.4 49.7 -41.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M161.0 -39.3 q19.3 24.8 49.7 33.1" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M184.0 -33.0 q16.7 -26.3 43.1 -35.9" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M184.0 -33.0 q16.7 21.5 43.1 28.7" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M207.0 -23.8 q14.2 -22.3 36.4 -30.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M207.0 -23.8 q14.2 18.2 36.4 24.3" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/></g><g transform="translate(420 236) rotate(196)"><path d="M0 0 Q100.0 -36.0 200 -10.0" stroke="#2f5f26" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M20.0 -12.7 q14.6 -22.9 37.4 -31.2" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M20.0 -12.7 q14.6 18.7 37.4 25.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M40.0 -22.7 q16.8 -26.4 43.2 -36.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M40.0 -22.7 q16.8 21.6 43.2 28.8" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M60.0 -30.2 q19.0 -29.9 49.0 -40.8" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M60.0 -30.2 q19.0 24.5 49.0 32.6" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M80.0 -35.1 q21.3 -33.4 54.7 -45.6" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M80.0 -35.1 q21.3 27.4 54.7 36.5" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M100.0 -37.4 q21.3 -33.4 54.7 -45.6" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M100.0 -37.4 q21.3 27.4 54.7 36.5" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M120.0 -37.1 q19.0 -29.9 49.0 -40.8" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M120.0 -37.1 q19.0 24.5 49.0 32.6" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M140.0 -34.2 q16.8 -26.4 43.2 -36.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M140.0 -34.2 q16.8 21.6 43.2 28.8" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M160.0 -28.7 q14.6 -22.9 37.4 -31.2" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M160.0 -28.7 q14.6 18.7 37.4 25.0" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M180.0 -20.7 q12.3 -19.4 31.7 -26.4" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round" opacity=".9"/><path d="M180.0 -20.7 q12.3 15.8 31.7 21.1" stroke="#2f5f26" stroke-width="2.8" fill="none" stroke-linecap="round"/></g><path d="M0 214 q100 -8 200 0 t200 0 V230 H0z" fill="#2c5323"/><g class="rain" stroke="#dff0ff" stroke-width="1.2" stroke-linecap="round" opacity=".5"><path d="M20 0 l-10 40M70 20 l-10 40M120 0 l-10 40M170 30 l-10 40M220 5 l-10 40M270 25 l-10 40M320 0 l-10 40M370 20 l-10 40M45 90 l-10 40M95 110 l-10 40M145 85 l-10 40M195 120 l-10 40M245 95 l-10 40M295 115 l-10 40M345 90 l-10 40M395 110 l-10 40"/></g><rect width="400" height="70" fill="url(#fade)"/></svg>
+    <div class="brand"><b data-i18n="brand">คนตัดปาล์ม</b><span data-i18n="tagline">รวยไม่ไหวแล้ว</span>
+      <button class="lang" id="langBtn" type="button">EN</button></div>
+    <div class="top">
+      <div><div class="place" id="hdrName"></div><div class="sub" id="hdrSub"></div></div>
+      <button class="btn-ghost" id="refresh" data-i18n="refresh">↻ อัปเดต</button>
+    </div>
+  </header>
+  <main>
+    <!-- วันนี้ -->
+    <section class="view on" id="v-today"><h2 data-i18n="todayTitle">วันนี้ที่สวน</h2>
+      <div class="card hero"><div class="ctitle"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e0682b" stroke-width="2.2" aria-hidden="true"><circle cx="9" cy="14" r="4"/><circle cx="15" cy="14" r="4"/><circle cx="12" cy="9" r="4"/></svg><span data-i18n="harvestTitle">รอบตัดปาล์ม</span></div>
+        <div id="plotsToday"><div class="msg" data-i18n="loading">กำลังโหลด…</div></div></div>
+      <h2 data-i18n="fertTitle">จังหวะใส่ปุ๋ย</h2>
+      <div class="card" id="fertCard"></div>
+      <h2 data-i18n="droughtTitle">น้ำในสวน 30 วันที่ผ่านมา</h2>
+      <div class="card" id="droughtCard"></div>
+    </section>
+    <!-- 14 วัน -->
+    <section class="view" id="v-days"><h2 data-i18n="daysTitle">พยากรณ์ 14 วัน</h2><div class="days" id="daysList"></div>
+      <div class="note" data-i18n="daysNote">ตัดได้ = ฝนน้อย ตัดและขนสะดวก · ใส่ปุ๋ยได้ = ดินชื้นและไม่มีฝนหนักตามมาใน 2 วัน</div></section>
+    <!-- บันทึก -->
+    <section class="view" id="v-log"><h2 data-i18n="logTitle">สรุปผลผลิตและรายรับ</h2>
+      <div class="card"><div class="kpis" id="incKpi"></div>
+        <div class="yield" id="yieldBox"></div>
+        <div class="seg"><button type="button" id="segM" data-i18n="byMonth">รายเดือน</button><button type="button" id="segY" data-i18n="byYear">รายปี</button></div>
+        <div class="yearnav" id="yearNav"><button type="button" id="yPrev" aria-label="previous year">‹</button><b id="yLabel"></b><button type="button" id="yNext" aria-label="next year">›</button></div>
+        <div id="incBars"></div>
+        <button type="button" class="btn alt" id="csvBtn" style="width:100%;margin-top:10px" data-i18n="csv">⬇ ส่งออกเป็นไฟล์ Excel (CSV)</button>
+      </div>
+      <h2 data-i18n="saleList">รายการขาย</h2><div class="card" id="incList"></div>
+    </section>
+    <!-- ราคา -->
+    <section class="view" id="v-price"><h2 data-i18n="priceTitle">ราคาปาล์มและรายได้</h2>
+      <div class="card"><div id="priceHead" class="note" style="margin:0 0 6px"></div><div id="priceBox"><div class="msg" data-i18n="loading">กำลังโหลด…</div></div></div>
+      <h2 data-i18n="rampTitle">ลานเทรับซื้อใกล้แปลง</h2>
+      <div class="card">
+        <div class="row2"><label><span data-i18n="rFrom">ดูจากแปลง</span><select id="rPlot"></select></label>
+        <div class="seg" style="margin:0"><button type="button" id="rSortD" data-i18n="rNear">ใกล้สุด</button><button type="button" id="rSortP" data-i18n="rHigh">ราคาดี</button></div></div>
+        <div id="rmap" role="application"></div>
+        <div id="rMsg" class="note" style="margin:0" aria-live="polite"></div>
+        <div id="rampList"></div>
+        <details id="addRampBox" style="margin-top:8px"><summary data-i18n="rAdd">＋ เพิ่มลานเทที่ฉันรู้จัก</summary>
+          <div class="form" style="margin-top:8px">
+            <div class="note" style="margin:0" data-i18n="rAddHint">แตะแผนที่ด้านบนเพื่อวางหมุดลานเท หรือกด "ที่ที่ยืนอยู่" ถ้าอยู่ที่ลานเท</div>
+            <label><span data-i18n="rName">ชื่อลานเท</span><input id="rName" maxlength="50"></label>
+            <div class="row2"><label><span data-i18n="rPhone">เบอร์โทร (ถ้ามี)</span><input id="rPhone" inputmode="tel" maxlength="20"></label>
+            <label><span data-i18n="rPrice">ราคาวันนี้ (บาท/กก.)</span><input id="rPrice" inputmode="decimal"></label></div>
+            <div class="coord" id="rCoord"></div>
+            <div class="maptools"><button type="button" class="btn alt sm" id="rGps" data-i18n="gpsHere">📍 ที่ที่ยืนอยู่</button><button type="button" class="btn sm" id="rSave" data-i18n="rSave">บันทึกลานเท</button></div>
+          </div></details>
+        <div class="note" data-i18n="rNote">ราคาลานเทมาจากผู้ดูแลแอป (ปรับปรุงตามวันที่ระบุ) และจากราคาที่คุณเคยขายได้จริง ควรโทรถามก่อนขนไปขาย</div>
+      </div>
+      <h2 data-i18n="calcTitle">คำนวณและบันทึกการขาย</h2>
+      <form class="card form" id="calc" onsubmit="return false">
+        <label><span data-i18n="cPlot">แปลงที่ตัด</span><select id="cPlot"></select></label>
+        <div class="row2"><label><span data-i18n="cKg">น้ำหนักที่ชั่งได้ (กก.)</span><input id="cKg" inputmode="decimal" value="1500"></label>
+        <label><span data-i18n="cPrice">ราคา (บาท/กก.)</span><input id="cPrice" inputmode="decimal"></label></div>
+        <div class="note" style="margin:-6px 0 0" data-i18n="cPriceNote">เติมราคาเฉลี่ยให้อัตโนมัติ แก้เป็นราคาที่ลานเทรับซื้อจริงได้</div>
+        <div class="row2"><label><span data-i18n="cCutCost">ค่าตัด+ขน (บาท/ตัน)</span><input id="cCut" inputmode="decimal" value="0"></label>
+        <label><span data-i18n="cOther">ค่าใช้จ่ายอื่น (บาท)</span><input id="cOther" inputmode="decimal" value="0"></label></div>
+        <div class="result" id="cOut"></div>
+        <label><span data-i18n="sRamp">ขายที่ลานเท (ถ้ามี)</span><select id="sRamp"></select></label>
+        <div class="row2"><label><span data-i18n="sDate">วันที่ขาย</span><input type="date" id="sDate"></label>
+        <label><span data-i18n="sAmt">รายรับจริง (บาท)</span><input id="sAmt" inputmode="decimal"></label></div>
+        <label><span data-i18n="sNote">หมายเหตุ (ถ้ามี)</span><input id="sNote" maxlength="80"></label>
+        <button type="button" class="btn" id="sSave" data-i18n="sSave">💾 บันทึกการขาย</button>
+        <div class="note" style="margin:-4px 0 0" data-i18n="sSaveNote">บันทึกแล้ว แอปจะนับรอบตัดใหม่ของแปลงนี้จากวันที่ขายให้เอง</div>
+        <div id="sMsg" class="okmsg" aria-live="polite"></div>
+      </form>
+    </section>
+    <!-- แปลง/ตั้งค่า -->
+    <section class="view" id="v-set"><h2 data-i18n="setTitle">แปลงปาล์มของฉัน</h2>
+      <div class="card"><div class="plist" id="plotList"></div>
+        <button type="button" class="btn alt" id="addPlot" style="width:100%;margin-top:10px" data-i18n="addPlot">＋ เพิ่มแปลง</button></div>
+      <h2 id="editTitle" data-i18n="editPlot">แก้ไขแปลง</h2>
+      <form class="card form" id="plotForm">
+        <label><span data-i18n="fName">ชื่อแปลง</span><input id="fName" maxlength="40"></label>
+        <div class="row2"><label><span data-i18n="fRai">พื้นที่ (ไร่)</span><input id="fRai" inputmode="decimal"></label>
+        <label><span data-i18n="fInterval">ตัดทุกกี่วัน</span><input id="fInt" inputmode="numeric"></label></div>
+        <label><span data-i18n="fLast">ตัดครั้งล่าสุดเมื่อ</span><input type="date" id="fLast"></label>
+        <div class="mapbox">
+          <b data-i18n="mTitle">ปักหมุดตำแหน่งแปลง</b>
+          <div class="note" style="margin:0" data-i18n="mHint">แตะบนแผนที่ หรือลากหมุดไปวางที่แปลง ไม่ต้องอยู่ที่สวนก็ตั้งได้</div>
+          <div class="msearch"><input id="mSearch" autocomplete="off" enterkeyhint="search"><button type="button" class="btn sm" id="mGo" data-i18n="mGo">ค้นหา</button></div>
+          <div class="note" id="mMsg" style="margin:0" aria-live="polite"></div>
+          <div id="map" role="application"></div>
+          <div class="maptools"><button type="button" class="btn alt sm" id="mLayer">🛰</button><button type="button" class="btn alt sm" id="gps" data-i18n="gpsHere">📍 ที่ที่ยืนอยู่</button></div>
+          <div class="coord" id="mCoord"></div>
+        </div>
+        <details id="manualBox"><summary data-i18n="manualCoords">กรอกพิกัดเอง</summary>
+          <div class="row2"><label><span data-i18n="fLat">ละติจูด</span><input id="fLat" inputmode="decimal"></label>
+          <label><span data-i18n="fLon">ลองจิจูด</span><input id="fLon" inputmode="decimal"></label></div></details>
+        <button class="btn" id="savePlot" data-i18n="savePlot">บันทึกแปลง</button>
+        <button type="button" class="del" id="delPlot" data-i18n="delPlot">ลบแปลงนี้</button>
+      </form>
+      <h2 data-i18n="moreTitle">อื่น ๆ</h2>
+      <div class="card form">
+        <label><span data-i18n="langLabel">ภาษา</span><select id="langSel"><option value="th">ไทย</option><option value="en">English</option></select></label>
+        <button type="button" class="btn alt" id="demo" data-i18n="demo">ดูตัวอย่าง (ข้อมูลอากาศจำลอง)</button>
+        <div id="installBox" class="card" style="background:#eef4f0;border:0"><b data-i18n="installTitle">ติดตั้งเป็นแอปบนมือถือ</b>
+          <div class="note" id="installHint" style="margin:4px 0 10px" data-i18n="installHint">กดปุ่มด้านล่างเพื่อเพิ่มไอคอนลงหน้าจอหลัก</div>
+          <button type="button" class="btn" id="installBtn" style="width:100%" data-i18n="installBtn">ติดตั้งแอป</button></div>
+        <div class="note" data-i18n="thresholdNote">เกณฑ์วันตัด ปุ๋ย และภาวะขาดน้ำ เป็นค่าตั้งต้นสำหรับทดลอง ควรปรับร่วมกับเจ้าหน้าที่เกษตรและข้อมูลจริงในพื้นที่</div>
+      </div>
+    </section>
+  </main>
+  <nav><div>
+    <button class="on" data-v="today"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span data-i18n="navToday">วันนี้</span></button>
+    <button data-v="days"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span data-i18n="navDays">14 วัน</span></button>
+    <button data-v="log"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6"/></svg><span data-i18n="navLog">บันทึก</span></button>
+    <button data-v="price"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 8.5c-.7-.9-1.8-1.5-3-1.5-1.7 0-3 1-3 2.3 0 3.2 6 1.6 6 4.8 0 1.3-1.3 2.4-3 2.4-1.3 0-2.5-.6-3.2-1.6M12 5v2M12 17v2"/></svg><span data-i18n="navPrice">ราคา</span></button>
+    <button data-v="set"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-i18n="navSet">แปลง</span></button>
+  </div></nav>
+</div>
+
+<script src="lib/leaflet.js"></script>
+<script>
+/* ===== I18N ===== */
+const I18N={
+th:{brand:"คนตัดปาล์ม",tagline:"รวยไม่ไหวแล้ว",title:"คนตัดปาล์ม",refresh:"↻ อัปเดต",loading:"กำลังโหลด…",
+ todayTitle:"วันนี้ที่สวน",harvestTitle:"รอบตัดปาล์ม",fertTitle:"จังหวะใส่ปุ๋ย",droughtTitle:"น้ำในสวน 30 วันที่ผ่านมา",daysTitle:"พยากรณ์ 14 วัน",
+ daysNote:"ตัดได้ = ฝนน้อย ตัดและขนสะดวก · ใส่ปุ๋ยได้ = ดินชื้นและไม่มีฝนหนักตามมาใน 2 วัน",logTitle:"สรุปผลผลิตและรายรับ",priceTitle:"ราคาปาล์มและรายได้",calcTitle:"คำนวณและบันทึกการขาย",
+ cPlot:"แปลงที่ตัด",cKg:"น้ำหนักที่ชั่งได้ (กก.)",cPrice:"ราคา (บาท/กก.)",cPriceNote:"เติมราคาเฉลี่ยให้อัตโนมัติ แก้เป็นราคาที่ลานเทรับซื้อจริงได้",cCutCost:"ค่าตัด+ขน (บาท/ตัน)",cOther:"ค่าใช้จ่ายอื่น (บาท)",
+ sDate:"วันที่ขาย",sAmt:"รายรับจริง (บาท)",sNote:"หมายเหตุ (ถ้ามี)",sSave:"💾 บันทึกการขาย",sSaveNote:"บันทึกแล้ว แอปจะนับรอบตัดใหม่ของแปลงนี้จากวันที่ขายให้เอง",
+ sSaved:"บันทึกแล้ว {v} บาท และตั้งรอบตัดใหม่ของ {p}",sBad:"กรอกแปลง วันที่ น้ำหนัก และรายรับให้ถูกต้อง",
+ rampTitle:"ลานเทรับซื้อใกล้แปลง",rFrom:"ดูจากแปลง",rNear:"ใกล้สุด",rHigh:"ราคาดี",rAdd:"＋ เพิ่มลานเทที่ฉันรู้จัก",rAddHint:"แตะแผนที่ด้านบนเพื่อวางหมุดลานเท หรือกด \"ที่ที่ยืนอยู่\" ถ้าอยู่ที่ลานเท",
+ rName:"ชื่อลานเท",rPhone:"เบอร์โทร (ถ้ามี)",rPrice:"ราคาวันนี้ (บาท/กก.)",rSave:"บันทึกลานเท",rNote:"ราคาลานเทมาจากผู้ดูแลแอป (ปรับปรุงตามวันที่ระบุ) และจากราคาที่คุณเคยขายได้จริง ควรโทรถามก่อนขนไปขาย",
+ rKm:"{d} กม.",rNoPrice:"ยังไม่มีราคา",rPriceAt:"ราคา {d}",rMine:"ฉันขายได้ {p} บาท ({d})",rUse:"ใช้ราคานี้",rNav:"นำทาง",rCall:"โทร {n}",rDel:"ลบ",rBadgeMine:"ของฉัน",rBadgeDemo:"ตัวอย่าง",rBest:"ราคาดีสุด",
+ rEmpty:"ยังไม่มีข้อมูลลานเทในระบบ เพิ่มลานเทที่คุณรู้จักได้ด้านล่าง",rPinFirst:"แตะแผนที่เพื่อวางหมุดลานเทก่อน",rNeedName:"ใส่ชื่อลานเท",rSaved:"บันทึกลานเทแล้ว",rUsed:"ใส่ราคา {p} บาท/กก. ของ {n} ในช่องคำนวณแล้ว",rStale:"ราคาเก่า",
+ rCoordTxt:"หมุดลานเท: {lat}, {lon}",rCoordNone:"ยังไม่ได้วางหมุด",sRamp:"ขายที่ลานเท (ถ้ามี)",sRampNone:"— ไม่ระบุ —",rampCol:"ลานเท",
+ setTitle:"แปลงปาล์มของฉัน",addPlot:"＋ เพิ่มแปลง",editPlot:"แก้ไขแปลง",newPlot:"เพิ่มแปลงใหม่",fName:"ชื่อแปลง",fRai:"พื้นที่ (ไร่)",fInterval:"ตัดทุกกี่วัน",fLast:"ตัดครั้งล่าสุดเมื่อ",
+ mTitle:"ปักหมุดตำแหน่งแปลง",mHint:"แตะบนแผนที่ หรือลากหมุดไปวางที่แปลง ไม่ต้องอยู่ที่สวนก็ตั้งได้",mGo:"ค้นหา",mSearchPh:"ชื่อหมู่บ้าน ตำบล หรือพิกัด",mSat:"🛰 ภาพดาวเทียม",mMap:"🗺 แผนที่ถนน",gpsHere:"📍 ที่ที่ยืนอยู่",gpsFail:"เปิดตำแหน่งไม่ได้ ใช้แผนที่หรือกรอกพิกัดเอง",
+ manualCoords:"กรอกพิกัดเอง",fLat:"ละติจูด",fLon:"ลองจิจูด",mCoord:"หมุดแปลงอยู่ที่ {lat}, {lon}",mSearching:"กำลังค้นหา…",mNotFound:"ไม่พบสถานที่นี้ ลองพิมพ์ชื่อตำบลหรืออำเภอ",mFound:"พบ: {n} — เลื่อนหมุดให้ตรงแปลงอีกครั้ง",
+ mShort:"ลิงก์ย่อของ Google Maps อ่านพิกัดไม่ได้ ให้กดค้างที่แปลงใน Google Maps แล้วคัดลอกตัวเลขพิกัดมาวาง",mOffline:"เปิดแผนที่ไม่ได้ (ไม่มีอินเทอร์เน็ต) กรอกพิกัดเองด้านล่างได้",mBadCoord:"พิกัดไม่ถูกต้อง",
+ savePlot:"บันทึกแปลง",delPlot:"ลบแปลงนี้",delConfirm:"แตะอีกครั้งเพื่อลบ",plotSaved:"บันทึกแปลงแล้ว",moreTitle:"อื่น ๆ",langLabel:"ภาษา",demo:"ดูตัวอย่าง (ข้อมูลอากาศจำลอง)",
+ installTitle:"ติดตั้งเป็นแอปบนมือถือ",installHint:"กดปุ่มด้านล่างเพื่อเพิ่มไอคอนลงหน้าจอหลัก",installBtn:"ติดตั้งแอป",installIOS:"iPhone: เปิดใน Safari กดปุ่มแชร์ แล้วเลือก \"เพิ่มไปยังหน้าจอโฮม\"",
+ thresholdNote:"เกณฑ์วันตัด ปุ๋ย และภาวะขาดน้ำ เป็นค่าตั้งต้นสำหรับทดลอง ควรปรับร่วมกับเจ้าหน้าที่เกษตรและข้อมูลจริงในพื้นที่",
+ navToday:"วันนี้",navDays:"14 วัน",navLog:"บันทึก",navPrice:"ราคา",navSet:"แปลง",plotN:"แปลงที่ {n}",plotsCount:"{n} แปลง",
+ hdrSub:"อัปเดต {t}",demoTag:"ข้อมูลอากาศจำลอง · ",offline:"ออฟไลน์ แสดงข้อมูลล่าสุดที่โหลดไว้",fetchFail:"ดึงข้อมูลอากาศไม่สำเร็จ",
+ dueIn:"ครบรอบตัดในอีก {n} วัน ({d})",dueToday:"ครบรอบตัดวันนี้",overdue:"เลยรอบตัดมา {n} วัน",lastCut:"ตัดล่าสุด {d} · ทุก {n} วัน",
+ recGo:"แนะนำตัด {d} — {why}",recNoGood:"ช่วงครบรอบมีฝนหนักทุกวัน รอดูพยากรณ์ใหม่ หรือตัดวันที่ฝนน้อยที่สุด ({d})",recFar:"ยังไม่ถึงรอบ วางแผนตัดราว {d}",
+ overdueWarn:"เลยรอบนาน ทะลายอาจสุกเกิน ผลร่วงมาก ควรตัดโดยเร็ว",
+ h_GO:"เหมาะตัด",h_CAUTION:"ตัดได้ ระวังฝน",h_NO:"ฝนหนัก",c_GO:"ตัดได้",c_CAUTION:"ตัด: ระวัง",c_NO:"งดตัด",fz_GO:"ใส่ปุ๋ยได้",fz_CAUTION:"ปุ๋ย: รอ",fz_NO:"งดใส่ปุ๋ย",mm:"มม.",
+ w_ok:"ฝนน้อย ทางแห้ง ขนสะดวก",w_light:"มีฝน {mm} มม. ตัดช่วงเช้าแล้วรีบขนส่ง",w_heavy:"ฝนหนัก {mm} มม. ทางลื่น ขนออกยาก",w_next:"วันถัดไปฝนหนัก ส่งลานเทให้ทันวันตัด",
+ fert_GO:"เหมาะใส่ปุ๋ย",fert_CAUTION:"รอก่อน",fert_NO:"ไม่ควรใส่",fBest:"วันที่เหมาะในสัปดาห์นี้: {d}",fNone:"สัปดาห์นี้ยังไม่มีวันที่เหมาะ",
+ f_ok:"ดินชื้นจากฝน {mm} มม. ใน 3 วันที่ผ่านมา และไม่มีฝนหนักใน 2 วันข้างหน้า ปุ๋ยละลายซึมดี",f_dry:"ดินแห้ง (ฝน 3 วันก่อนหน้า {mm} มม.) ปุ๋ยละลายช้า รอฝนตกก่อน หรือรดน้ำหลังใส่",
+ f_heavy:"คาดว่ามีฝนหนัก {mm} มม. ใน 2 วันข้างหน้า ปุ๋ยเสี่ยงถูกชะล้าง",
+ d_OK:"น้ำเพียงพอ",d_WATCH:"เริ่มขาดน้ำ เฝ้าระวัง",d_DRY:"ขาดน้ำ",dRain:"ฝน",dEvap:"น้ำระเหย",dDeficit:"ขาดน้ำสะสม {mm} มม.",dSurplus:"น้ำเกินความต้องการ {mm} มม.",dStreak:"ฝนไม่ตกติดต่อกัน {n} วัน",
+ dNote:"ปาล์มที่ขาดน้ำนาน จะออกดอกตัวผู้มากขึ้นและผลผลิตลดลงในอีกราว 1–2 ปี ช่วงนี้ควรคลุมโคนด้วยทางใบ และงดปุ๋ยจนกว่าดินจะชื้น",dNoteOk:"ปริมาณฝนใกล้เคียงหรือมากกว่าน้ำที่ปาล์มใช้",
+ priceDate:"ราคาวันที่ <b>{d}</b>",auto:"อัปเดตอัตโนมัติ",source:"ที่มา: {s}",stale:"ราคานี้ค้างมา {n} วันทำการแล้ว ควรเช็กราคากับลานเทก่อนขาย",range:"ต่ำสุด {a} · สูงสุด {b} บาท/กก.",flat:"ทรงตัว",priceFail:"โหลดราคาไม่ได้ กรอกราคาลานเทเองในช่องคำนวณได้",unitKg:"บาท/กก.",
+ gross:"มูลค่าขาย {v} บาท",net:"{v} บาท",costLine:"หักค่าตัด+ขน {a} บาท{b}",otherLine:" และค่าใช้จ่ายอื่น {v} บาท",tons:"{t} ตัน × {p} บาท/กก.",
+ byMonth:"รายเดือน",byYear:"รายปี",kThisMonth:"เดือนนี้",kThisYear:"ปีนี้",kTonsYear:"ผลผลิตปีนี้",kTimes:"{n} ครั้ง",tonsU:"{t} ตัน",csv:"⬇ ส่งออกเป็นไฟล์ Excel (CSV)",saleList:"รายการขาย",
+ incEmpty:"ยังไม่มีการขาย บันทึกได้ที่เมนู \"ราคา\"",barMeta:"{v} บาท · {t} ตัน · {n} ครั้ง",delBtn:"ลบ",showAll:"แสดงทั้งหมด ({n})",
+ yieldRow:"{p}: {t} ตัน/ไร่ ในปีนี้",yieldNote:"ผลผลิตต่อไร่คิดจากการขายที่บันทึกในปีนี้ ใช้เทียบระหว่างแปลงได้",
+ yearFmt:"พ.ศ. {y}",days:["อา.","จ.","อ.","พ.","พฤ.","ศ.","ส."],months:["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."],
+ fullMonths:["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"],
+ wxLine:"ฝน {mm} มม. · โอกาส {p}%",today:"วันนี้",locale:"th-TH",switchTo:"EN",switchAria:"Switch to English"},
+en:{brand:"KonTadPalm",tagline:"Too rich to handle!",title:"KonTadPalm",refresh:"↻ Refresh",loading:"Loading…",
+ todayTitle:"Today at the farm",harvestTitle:"Harvest rounds",fertTitle:"Fertiliser timing",droughtTitle:"Water in the last 30 days",daysTitle:"14-day forecast",
+ daysNote:"Cut OK = little rain, easy cutting and hauling · Fertilise OK = moist soil and no heavy rain in the next 2 days",logTitle:"Yield & income summary",priceTitle:"Palm price & income",calcTitle:"Calculate & record a sale",
+ cPlot:"Plot harvested",cKg:"Weight (kg)",cPrice:"Price (THB/kg)",cPriceNote:"Filled with the average price; change it to the ramp's actual price.",cCutCost:"Cutting+hauling (THB/ton)",cOther:"Other costs (THB)",
+ sDate:"Sale date",sAmt:"Amount received (THB)",sNote:"Note (optional)",sSave:"💾 Save sale",sSaveNote:"Saving also restarts this plot's harvest round from the sale date.",
+ sSaved:"Saved {v} THB and restarted the round for {p}",sBad:"Please enter plot, date, weight and amount.",
+ rampTitle:"Buying ramps near the plot",rFrom:"From plot",rNear:"Nearest",rHigh:"Best price",rAdd:"＋ Add a ramp I know",rAddHint:"Tap the map above to pin the ramp, or use \"Where I am\" if you are there.",
+ rName:"Ramp name",rPhone:"Phone (optional)",rPrice:"Today's price (THB/kg)",rSave:"Save ramp",rNote:"Ramp prices come from the app admin (as of the date shown) and from your own past sales. Call before hauling.",
+ rKm:"{d} km",rNoPrice:"No price yet",rPriceAt:"price {d}",rMine:"I sold at {p} THB ({d})",rUse:"Use this price",rNav:"Directions",rCall:"Call {n}",rDel:"Delete",rBadgeMine:"mine",rBadgeDemo:"sample",rBest:"best price",
+ rEmpty:"No ramps in the list yet. Add ramps you know below.",rPinFirst:"Tap the map to pin the ramp first",rNeedName:"Enter the ramp name",rSaved:"Ramp saved",rUsed:"Put {p} THB/kg from {n} into the calculator",rStale:"old price",
+ rCoordTxt:"Ramp pin: {lat}, {lon}",rCoordNone:"No pin yet",sRamp:"Sold at ramp (optional)",sRampNone:"— not set —",rampCol:"Ramp",
+ setTitle:"My palm plots",addPlot:"＋ Add plot",editPlot:"Edit plot",newPlot:"New plot",fName:"Plot name",fRai:"Area (rai)",fInterval:"Harvest every (days)",fLast:"Last harvested on",
+ mTitle:"Pin the plot location",mHint:"Tap the map or drag the pin onto your plot. You don't need to be there.",mGo:"Search",mSearchPh:"Village or coordinates",mSat:"🛰 Satellite",mMap:"🗺 Street map",gpsHere:"📍 Where I am",gpsFail:"Location unavailable; use the map or enter coordinates",
+ manualCoords:"Enter coordinates manually",fLat:"Latitude",fLon:"Longitude",mCoord:"Plot pin at {lat}, {lon}",mSearching:"Searching…",mNotFound:"Place not found. Try a sub-district or district.",mFound:"Found: {n}. Adjust the pin onto your plot.",
+ mShort:"Short Google Maps links can't be read. Long-press the plot in Google Maps and paste the coordinates.",mOffline:"Map unavailable offline. Enter coordinates below.",mBadCoord:"Invalid coordinates",
+ savePlot:"Save plot",delPlot:"Delete this plot",delConfirm:"Tap again to delete",plotSaved:"Plot saved",moreTitle:"More",langLabel:"Language",demo:"Show demo (sample weather)",
+ installTitle:"Install as a phone app",installHint:"Tap the button below to add the icon to your home screen.",installBtn:"Install app",installIOS:"iPhone: open in Safari, tap Share, then \"Add to Home Screen\".",
+ thresholdNote:"Harvest, fertiliser and drought thresholds are initial values for testing; tune them with extension officers and local data.",
+ navToday:"Today",navDays:"14 days",navLog:"Log",navPrice:"Prices",navSet:"Plots",plotN:"Plot {n}",plotsCount:"{n} plots",
+ hdrSub:"updated {t}",demoTag:"Sample weather · ",offline:"Offline: showing the last data loaded",fetchFail:"Couldn't fetch weather",
+ dueIn:"Due in {n} day(s) ({d})",dueToday:"Due today",overdue:"{n} day(s) overdue",lastCut:"Last cut {d} · every {n} days",
+ recGo:"Suggested: cut on {d} — {why}",recNoGood:"Heavy rain every day around the due date. Check again later, or cut on the driest day ({d}).",recFar:"Not due yet; plan to cut around {d}",
+ overdueWarn:"Long overdue: bunches may be over-ripe with heavy fruit drop. Harvest soon.",
+ h_GO:"Good to cut",h_CAUTION:"Cut, watch the rain",h_NO:"Heavy rain",c_GO:"Cut OK",c_CAUTION:"Cut: caution",c_NO:"No cutting",fz_GO:"Fertilise OK",fz_CAUTION:"Fert: wait",fz_NO:"No fertiliser",mm:"mm",
+ w_ok:"Little rain, dry tracks, easy hauling",w_light:"{mm} mm of rain; cut early and haul quickly",w_heavy:"Heavy rain {mm} mm; slippery tracks, hard to haul",w_next:"Heavy rain the next day; deliver to the ramp the same day",
+ fert_GO:"Good to fertilise",fert_CAUTION:"Wait",fert_NO:"Don't fertilise",fBest:"Best day this week: {d}",fNone:"No suitable day this week yet",
+ f_ok:"Soil is moist ({mm} mm in the last 3 days) and no heavy rain in the next 2 days.",f_dry:"Dry soil ({mm} mm in the last 3 days); fertiliser dissolves slowly. Wait for rain or water after applying.",
+ f_heavy:"Heavy rain ({mm} mm) expected in the next 2 days; fertiliser may wash away.",
+ d_OK:"Enough water",d_WATCH:"Getting dry: watch",d_DRY:"Water deficit",dRain:"Rain",dEvap:"Evaporation",dDeficit:"Accumulated deficit {mm} mm",dSurplus:"Surplus {mm} mm",dStreak:"{n} days without rain",
+ dNote:"Long water stress raises male flowering and cuts yield about 1–2 years later. Mulch the base with fronds and hold fertiliser until the soil is moist.",dNoteOk:"Rainfall is close to or above what the palms use.",
+ priceDate:"Price for <b>{d}</b>",auto:"auto-updated",source:"Source: {s}",stale:"This price is {n} working day(s) old. Check with the ramp before selling.",range:"low {a} · high {b} THB/kg",flat:"unchanged",priceFail:"Couldn't load prices; enter the ramp price in the calculator.",unitKg:"THB/kg",
+ gross:"Sale value {v} THB",net:"{v} THB",costLine:"minus cutting+hauling {a} THB{b}",otherLine:" and other costs {v} THB",tons:"{t} t × {p} THB/kg",
+ byMonth:"Monthly",byYear:"Yearly",kThisMonth:"This month",kThisYear:"This year",kTonsYear:"Yield this year",kTimes:"{n} sales",tonsU:"{t} t",csv:"⬇ Export for Excel (CSV)",saleList:"Sales",
+ incEmpty:"No sales yet. Record one on the \"Prices\" screen.",barMeta:"{v} THB · {t} t · {n} sales",delBtn:"Delete",showAll:"Show all ({n})",
+ yieldRow:"{p}: {t} t/rai this year",yieldNote:"Yield per rai uses the sales recorded this year; useful for comparing plots.",
+ yearFmt:"{y}",days:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],months:["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+ fullMonths:["January","February","March","April","May","June","July","August","September","October","November","December"],
+ wxLine:"Rain {mm} mm · {p}% chance",today:"Today",locale:"en-GB",switchTo:"ไทย",switchAria:"เปลี่ยนเป็นภาษาไทย"}
+};
+let LANG=(()=>{try{const v=localStorage.getItem("lang");if(v==="th"||v==="en")return v}catch{}return(navigator.language||"th").toLowerCase().startsWith("th")?"th":"en"})();
+const t=(k,p={})=>{const s=(I18N[LANG][k]??I18N.th[k]??k);return typeof s==="string"?s.replace(/\{(\w+)\}/g,(_,x)=>p[x]??""):s};
+
+/* ===== ENGINE START: กฎประเมิน (ค่าตั้งต้นสำหรับทดลอง) ===== */
+const CFG={heavyMm:30,heavyProbMm:15,heavyProb:80,lightMm:10,lightProb:60,
+  fertMoistMm:10,fertHeavyMm:25,windowBefore:2,windowAfter:3,overdueWarn:5,
+  dryDayMm:1,watchDef:60,dryDef:120,watchStreak:14,dryStreak:21};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const addDays=(s,n)=>{const d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return iso(d)};
+const diffDays=(a,b)=>Math.round((new Date(a+"T12:00:00")-new Date(b+"T12:00:00"))/864e5);
+// days: [{date,rain,prob,et0}] เรียงตามวัน
+function harvestDay(days,i,c=CFG){
+  const d=days[i],nx=days[i+1],r=[];let lv=0;
+  if(d.rain>=c.heavyMm||(d.rain>=c.heavyProbMm&&d.prob>=c.heavyProb)){lv=2;r.push(["w_heavy",{mm:d.rain.toFixed(0)}]);}
+  else if(d.rain>=c.lightMm||d.prob>=c.lightProb){lv=1;r.push(["w_light",{mm:d.rain.toFixed(0)}]);}
+  else r.push(["w_ok",{}]);
+  if(lv<2&&nx&&nx.rain>=c.heavyMm){lv=Math.max(lv,1);r.push(["w_next",{}]);}
+  return {status:["GO","CAUTION","NO"][lv],reasons:r};
+}
+function fertDay(days,i,c=CFG){
+  const past=days.slice(Math.max(0,i-3),i).reduce((s,x)=>s+x.rain,0)+Math.min(days[i].rain,c.fertMoistMm);
+  const next2=Math.max(days[i].rain,...days.slice(i+1,i+3).map(x=>x.rain));
+  if(next2>=c.fertHeavyMm)return {status:"NO",reasons:[["f_heavy",{mm:next2.toFixed(0)}]]};
+  if(past<c.fertMoistMm)return {status:"CAUTION",reasons:[["f_dry",{mm:past.toFixed(0)}]]};
+  return {status:"GO",reasons:[["f_ok",{mm:past.toFixed(0)}]]};
+}
+function drought(days,todayIdx,c=CFG){
+  const last=days.slice(Math.max(0,todayIdx-30),todayIdx);
+  const rain=last.reduce((s,x)=>s+x.rain,0),et=last.reduce((s,x)=>s+(x.et0||0),0),def=et-rain;
+  let streak=0;for(let i=todayIdx-1;i>=0&&days[i].rain<c.dryDayMm;i--)streak++;
+  const st=def>=c.dryDef||streak>=c.dryStreak?"DRY":def>=c.watchDef||streak>=c.watchStreak?"WATCH":"OK";
+  return {status:st,rain,et,def,streak};
+}
+// แนะนำวันตัดของแปลง จากวันครบรอบ ± ช่วงที่ยอมรับได้
+function planPlot(plot,days,todayIdx,c=CFG){
+  const today=days[todayIdx].date,due=addDays(plot.last,+plot.interval),dueIn=diffDays(due,today);
+  const from=Math.max(todayIdx,todayIdx+dueIn-c.windowBefore),to=Math.min(days.length-1,todayIdx+Math.max(dueIn,0)+c.windowAfter);
+  let pick=null,best=null;
+  for(let i=from;i<=to;i++){const h=harvestDay(days,i,c);if(h.status==="GO"){pick={i,...h};break;}if(!best||(h.status==="CAUTION"&&best.status!=="CAUTION")||(h.status===best.status&&days[i].rain<days[best.i].rain))best={i,...h};}
+  if(!pick)pick=best&&best.status==="CAUTION"?best:null;
+  const fallback=best&&!pick?best:null;
+  return {due,dueIn,pick,fallback,inWindow:from<=to};
+}
+/* ===== ENGINE END ===== */
+
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const tr=([k,p])=>t(k,p);
+const num=v=>{const n=parseFloat(String(v).replace(/,/g,""));return isFinite(n)?n:0};
+const baht=n=>n.toLocaleString(t("locale"),{minimumFractionDigits:2,maximumFractionDigits:2});
+const short=v=>baht(v).replace(/\.00$/,"");
+const tons=kg=>(kg/1000).toLocaleString(t("locale"),{maximumFractionDigits:2});
+const fmtDay=s=>{const d=new Date(s+"T12:00:00");return `${t("days")[d.getDay()]} ${d.getDate()} ${t("months")[d.getMonth()]}`};
+const yLabel=y=>t("yearFmt",{y:LANG==="th"?y+543:y});
+const todayISO=()=>iso(new Date());
+const okCoord=(la,lo)=>isFinite(la)&&isFinite(lo)&&la>=-90&&la<=90&&lo>=-180&&lo<=180;
+
+// ---- แปลง
+let plots=store.get("plots",null);
+if(!plots||!plots.length){plots=[{id:"p1",name:"",lat:7.5563,lon:99.6114,rai:10,interval:15,last:addDays(todayISO(),-12)}];store.set("plots",plots);}
+const plotName=(p,i)=>p.name||t("plotN",{n:(i??plots.indexOf(p))+1});
+let wx={};          // id → {days,todayIdx,at,offline}
+let demoMode=false;
+
+async function fetchPlot(p){
+  const key=`wx_${p.id}`;
+  const q=new URLSearchParams({latitude:p.lat,longitude:p.lon,daily:"precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration",past_days:40,forecast_days:14,timezone:"Asia/Bangkok"});
+  try{const r=await fetch("https://api.open-meteo.com/v1/forecast?"+q);if(!r.ok)throw 0;const j=await r.json();
+    const data={raw:j,at:Date.now(),lat:p.lat,lon:p.lon};store.set(key,data);return toDays(j,data.at,false);}
+  catch{const c=store.get(key,null);if(c&&c.lat==p.lat&&c.lon==p.lon)return toDays(c.raw,c.at,true);return null;}
+}
+function toDays(j,at,offline){
+  const d=j.daily;const days=d.time.map((s,i)=>({date:s,rain:d.precipitation_sum[i]??0,prob:d.precipitation_probability_max?.[i]??0,et0:d.et0_fao_evapotranspiration?.[i]??0}));
+  const todayIdx=Math.max(0,days.findIndex(x=>x.date===todayISO()));
+  return {days,todayIdx,at,offline};
+}
+function demoDays(){ // 40 วันย้อนหลัง (แห้งช่วงท้าย) + 14 วันข้างหน้า มีฝนหนักบางวัน
+  const days=[];const start=addDays(todayISO(),-40);
+  for(let i=0;i<54;i++){const date=addDays(start,i),k=i-40;
+    let rain=k<-18?[0,6,14,0,2,22,0,9][i%8]:k<0?(k===-7?3:0):[0,2,35,18,4,0,0,12,0,0,40,6,0,0][k];
+    const prob=k<0?0:Math.min(95,rain>0?40+rain*1.5:10);days.push({date,rain,prob,et0:4.2});}
+  return {days,todayIdx:40,at:Date.now(),offline:false};
+}
+async function loadAll(){
+  $("hdrSub").textContent=t("loading");
+  if(demoMode){const d=demoDays();plots.forEach(p=>wx[p.id]=d);}
+  else{const res=await Promise.all(plots.map(fetchPlot));plots.forEach((p,i)=>wx[p.id]=res[i]);}
+  renderAll();
+}
+function mainWx(){return wx[plots[0]?.id]||null}
+
+// ---- วันนี้
+function renderHeader(){
+  const w=mainWx();$("hdrName").textContent=plots.length===1?plotName(plots[0],0):t("plotsCount",{n:plots.length});
+  $("hdrSub").textContent=w?(demoMode?t("demoTag"):"")+t("hdrSub",{n:plots.length,t:new Date(w.at).toLocaleTimeString(t("locale"),{hour:"2-digit",minute:"2-digit"})}):t("fetchFail");
+}
+function renderToday(){
+  let html="";
+  plots.forEach((p,i)=>{const w=wx[p.id];
+    if(!w){html+=`<div class="plot"><div><div class="nm">${esc(plotName(p,i))}</div><div class="due">${esc(t("fetchFail"))}</div></div></div>`;return;}
+    const pl=planPlot(p,w.days,w.todayIdx);
+    const dueTxt=pl.dueIn>0?t("dueIn",{n:pl.dueIn,d:fmtDay(pl.due)}):pl.dueIn===0?t("dueToday"):t("overdue",{n:-pl.dueIn});
+    let st="NEUTRAL",rec;
+    if(pl.dueIn>CFG.windowBefore+7){rec=t("recFar",{d:fmtDay(pl.due)});}
+    else if(pl.pick){st=pl.pick.status;rec=t("recGo",{d:pl.pick.i===w.todayIdx?t("today"):fmtDay(w.days[pl.pick.i].date),why:tr(pl.pick.reasons[0])});}
+    else if(pl.fallback){st="NO";rec=t("recNoGood",{d:fmtDay(w.days[pl.fallback.i].date)});}
+    else rec=t("recFar",{d:fmtDay(pl.due)});
+    const pillSt=pl.dueIn<=0?(st==="NEUTRAL"?"CAUTION":st):"NEUTRAL";
+    html+=`<div class="plot"><div><div class="nm">${esc(plotName(p,i))}</div><div class="due">${esc(t("lastCut",{d:fmtDay(p.last),n:p.interval}))}</div></div>
+      <span class="pill p${pillSt}">${esc(dueTxt)}</span>
+      <div class="rec r${st}">${esc(rec)}${-pl.dueIn>=CFG.overdueWarn?`<div style="margin-top:4px;font-weight:600">${esc(t("overdueWarn"))}</div>`:""}</div></div>`;
+  });
+  const w=mainWx();
+  $("plotsToday").innerHTML=(w&&w.offline?`<div class="offline">${esc(t("offline"))}</div>`:"")+html;
+  document.querySelector(".scene").classList.toggle("wet",!!(w&&w.days[w.todayIdx].rain>=CFG.lightMm));
+  if(!w){$("fertCard").innerHTML=`<div class="msg">${esc(t("fetchFail"))}</div>`;$("droughtCard").innerHTML="";return;}
+  // ปุ๋ย
+  const f=fertDay(w.days,w.todayIdx);let best=null;
+  for(let i=w.todayIdx;i<Math.min(w.days.length-2,w.todayIdx+7);i++){if(fertDay(w.days,i).status==="GO"){best=i;break;}}
+  $("fertCard").innerHTML=`<div class="big g${f.status}">${esc(t("fert_"+f.status))}</div><div class="reason r${f.status}">${esc(tr(f.reasons[0]))}</div>
+    <div class="note">${esc(best!=null?t("fBest",{d:best===w.todayIdx?t("today"):fmtDay(w.days[best].date)}):t("fNone"))}</div>`;
+  // ภาวะขาดน้ำ
+  const dr=drought(w.days,w.todayIdx),mx=Math.max(dr.rain,dr.et,1),gmap={OK:"GO",WATCH:"CAUTION",DRY:"NO"};
+  $("droughtCard").innerHTML=`<div class="big g${gmap[dr.status]}">${esc(t("d_"+dr.status))}</div>
+    <div class="meter"><div class="mrow"><span>${esc(t("dRain"))}</span><div class="track"><i style="width:${dr.rain/mx*100}%;background:var(--rain)"></i></div><b>${dr.rain.toFixed(0)} ${esc(t("mm"))}</b></div>
+    <div class="mrow"><span>${esc(t("dEvap"))}</span><div class="track"><i style="width:${dr.et/mx*100}%;background:var(--ffb)"></i></div><b>${dr.et.toFixed(0)} ${esc(t("mm"))}</b></div></div>
+    <div class="reason r${gmap[dr.status]}">${esc(dr.def>0?t("dDeficit",{mm:dr.def.toFixed(0)}):t("dSurplus",{mm:(-dr.def).toFixed(0)}))}${dr.streak>=7?" · "+esc(t("dStreak",{n:dr.streak})):""}</div>
+    <div class="note">${esc(t(dr.status==="OK"?"dNoteOk":"dNote"))}</div>`;
+}
+// ---- 14 วัน
+function renderDays(){
+  const w=mainWx();if(!w){$("daysList").innerHTML=`<div class="msg">${esc(t("fetchFail"))}</div>`;return;}
+  let html="";for(let i=w.todayIdx;i<w.days.length;i++){const d=w.days[i],h=harvestDay(w.days,i),f=i<w.days.length-2?fertDay(w.days,i):null;
+    html+=`<div class="day"><div class="dt">${esc(i===w.todayIdx?t("today"):fmtDay(d.date))}</div>
+      <div class="wx">${esc(t("wxLine",{mm:d.rain.toFixed(0),p:Math.round(d.prob)}))}</div>
+      <div class="tags"><span class="tag p${h.status}">${esc(t("c_"+h.status))}</span>${f?`<span class="tag p${f.status}">${esc(t("fz_"+f.status))}</span>`:""}</div></div>`;}
+  $("daysList").innerHTML=html;
+}
+
+// ---- ราคา + คำนวณ + บันทึกการขาย
+let prices=null,sAmtTouched=false,lastCalc=null;
+async function loadPrices(){try{const r=await fetch("prices.json",{cache:"no-store"});if(!r.ok)throw 0;prices=await r.json();store.set("prices",prices);}catch{prices=store.get("prices",null);}renderPrices();}
+function renderPrices(){
+  if(!prices){$("priceBox").innerHTML=`<div class="msg">${esc(t("priceFail"))}</div>`;$("priceHead").textContent="";renderCalc();return;}
+  const it=prices.items[0],d=new Date(prices.updated+"T12:00:00");
+  let age=0;{const td=new Date();td.setHours(0,0,0,0);for(let x=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1);x<td;x.setDate(x.getDate()+1)){const w=x.getDay();if(w&&w<6)age++;}}
+  const src=prices.source_url&&/^https:\/\//.test(prices.source_url)?`<a href="${esc(prices.source_url)}" target="_blank" rel="noopener">${esc(LANG==="en"?prices.source_en||prices.source:prices.source)}</a>`:esc(prices.source||"");
+  $("priceHead").innerHTML=t("priceDate",{d:esc(d.toLocaleDateString(t("locale"),{day:"numeric",month:"short",year:"numeric"}))})+(prices.auto?` · <span style="color:#157a45">${esc(t("auto"))}</span>`:"")+`<br>${t("source",{s:src})}`+
+    (age>=1?`<div class="offline" style="margin:8px 0 0">${esc(t("stale",{n:age}))}</div>`:"");
+  const c=num(it.change),cls=c>0?"up":c<0?"down":"flat";
+  $("priceBox").innerHTML=`<div class="price-row"><div><b style="font-size:18px">${esc(LANG==="en"?it.name_en||it.name:it.name)}</b><div class="note" style="margin:0">${it.low&&it.high?esc(t("range",{a:baht(num(it.low)),b:baht(num(it.high))})):""}</div></div>
+    <div style="text-align:right"><b>${baht(num(it.price))}</b><div class="note" style="margin:0">${esc(t("unitKg"))}</div><div class="${cls}" style="font-size:14px">${c>0?"▲ +":c<0?"▼ ":"– "}${c?baht(Math.abs(c)):esc(t("flat"))}</div></div></div>`;
+  if(!$("cPrice").dataset.touched)$("cPrice").value=num(it.price).toFixed(2);
+  renderCalc();
+}
+function fillPlotSelect(){const v=$("cPlot").value;$("cPlot").innerHTML=plots.map((p,i)=>`<option value="${esc(p.id)}">${esc(plotName(p,i))}</option>`).join("");if(plots.some(p=>p.id===v))$("cPlot").value=v;}
+function renderCalc(){
+  const kg=num($("cKg").value),price=num($("cPrice").value),cut=num($("cCut").value),other=num($("cOther").value);
+  const gross=kg*price,cutCost=kg/1000*cut,net=gross-cutCost-other;
+  lastCalc={kg,price,cutPerTon:cut,other,net:+net.toFixed(2)};
+  if(!sAmtTouched)$("sAmt").value=Math.max(0,net).toFixed(2);
+  $("cOut").innerHTML=`<div class="sub2">${esc(t("gross",{v:baht(gross)}))}</div><div class="big">${esc(t("net",{v:baht(net)}))}</div>
+    <div class="sub2">${esc(t("tons",{t:tons(kg),p:baht(price)}))}</div>${cutCost||other?`<div class="sub2">${esc(t("costLine",{a:baht(cutCost),b:other?t("otherLine",{v:baht(other)}):""}))}</div>`:""}`;
+}
+for(const id of["cKg","cCut","cOther"])$(id).oninput=()=>{store.set("calcIn",{kg:$("cKg").value,cut:$("cCut").value,other:$("cOther").value});renderCalc();};
+$("cPrice").oninput=()=>{$("cPrice").dataset.touched="1";renderCalc();};
+$("sAmt").oninput=()=>{sAmtTouched=true;$("sMsg").textContent="";};
+{const ci=store.get("calcIn",null);if(ci){$("cKg").value=ci.kg;$("cCut").value=ci.cut;$("cOther").value=ci.other;}}
+$("sDate").value=todayISO();
+$("sSave").onclick=()=>{
+  const pid=$("cPlot").value,date=$("sDate").value,amount=num($("sAmt").value),p=plots.find(x=>x.id===pid);
+  if(!p||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!(amount>0)||!(lastCalc.kg>0)){$("sMsg").style.color="#b3261e";$("sMsg").textContent=t("sBad");return;}
+  const list=store.get("income",[]);
+  const rp=allRamps().find(r=>r.id===$("sRamp").value);
+  list.push({id:Date.now().toString(36),date,plot:pid,plotName:plotName(p),...lastCalc,amount:+amount.toFixed(2),note:$("sNote").value.trim(),ramp:rp?rp.id:"",rampName:rp?rp.name:""});
+  store.set("income",list);
+  if(date>p.last){p.last=date;store.set("plots",plots);}
+  $("sMsg").style.color="";$("sMsg").textContent=t("sSaved",{v:baht(amount),p:plotName(p)});
+  $("sNote").value="";sAmtTouched=false;renderCalc();renderToday();renderIncome();renderPlotList();renderRamps();
+};
+
+// ---- ลานเท: รายการร่วม (ramps.json จากผู้ดูแล) + ลานเทที่ผู้ใช้เพิ่มเอง + ราคาที่ผู้ใช้เคยขายได้
+let shared=[],rampSort="dist",rmap=null,rLayer=null,newPin=null,newMarker=null,rampDel=null;
+const DEMO_RAMPS=[ // แสดงเฉพาะโหมดตัวอย่าง: ชื่อและราคาสมมติ
+  {id:"demo1",name:"ลานเทตัวอย่าง ก",dlat:0.035,dlon:0.02,price:7.10,phone:""},
+  {id:"demo2",name:"ลานเทตัวอย่าง ข",dlat:-0.02,dlon:0.05,price:6.95,phone:""},
+  {id:"demo3",name:"ลานเทตัวอย่าง ค",dlat:0.06,dlon:-0.04,price:7.25,phone:""}];
+async function loadRamps(){try{const r=await fetch("ramps.json",{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();shared=Array.isArray(j.ramps)?j.ramps:[];store.set("rampsShared",shared);}catch{shared=store.get("rampsShared",[]);}renderRamps();}
+function allRamps(){
+  const mine=store.get("myRamps",[]).map(r=>({...r,src:"mine"}));
+  const sh=shared.filter(r=>okCoord(+r.lat,+r.lon)).map(r=>({...r,src:"shared"}));
+  let demo=[];if(demoMode){const b=plots[0];demo=DEMO_RAMPS.map(r=>({id:r.id,name:r.name,lat:b.lat+r.dlat,lon:b.lon+r.dlon,price:r.price,date:todayISO(),phone:"",src:"demo"}));}
+  return [...sh,...mine,...demo];
+}
+function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function lastSaleAt(id){const l=store.get("income",[]).filter(e=>e.ramp===id).sort((a,b)=>b.date.localeCompare(a.date));return l[0]||null;}
+function rampPrice(r){ // ราคาที่ใช้เทียบ: ราคาจากผู้ดูแล/ผู้ใช้ ถ้าไม่มี ใช้ราคาที่เคยขายได้
+  const own=lastSaleAt(r.id);
+  if(num(r.price)>0)return {p:num(r.price),d:r.date||"",own};
+  if(own)return {p:num(own.price),d:own.date,own,fromOwn:true};
+  return {p:0,d:"",own};
+}
+function fillRampSelects(){
+  const vp=$("rPlot").value;$("rPlot").innerHTML=plots.map((p,i)=>`<option value="${esc(p.id)}">${esc(plotName(p,i))}</option>`).join("");if(plots.some(p=>p.id===vp))$("rPlot").value=vp;
+  const vr=$("sRamp").value;$("sRamp").innerHTML=`<option value="">${esc(t("sRampNone"))}</option>`+allRamps().map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("");
+  if([...$("sRamp").options].some(o=>o.value===vr))$("sRamp").value=vr;
+}
+function renderRamps(){
+  fillRampSelects();
+  const p=plots.find(x=>x.id===$("rPlot").value)||plots[0];
+  const list=allRamps().map(r=>({...r,km:km(p.lat,p.lon,+r.lat,+r.lon),...rampPrice(r)}));
+  list.sort(rampSort==="price"?(a,b)=>(b.p-a.p)||(a.km-b.km):(a,b)=>a.km-b.km);
+  const near=list.filter(r=>r.km<=50),bestP=Math.max(0,...near.map(r=>r.p));
+  $("rSortD").classList.toggle("on",rampSort==="dist");$("rSortP").classList.toggle("on",rampSort==="price");
+  const today=todayISO();
+  $("rampList").innerHTML=list.length?list.map(r=>{
+    const stale=r.d&&diffDays(today,r.d)>2;
+    const badge=r.src==="mine"?`<span class="badge mine">${esc(t("rBadgeMine"))}</span>`:r.src==="demo"?`<span class="badge demo">${esc(t("rBadgeDemo"))}</span>`:"";
+    const best=r.p>0&&r.p===bestP&&near.length>1&&r.km<=50;
+    const tel=String(r.phone||"").replace(/[^\d+]/g,"");
+    return `<div class="ramp${best?" best":""}"><div><div class="nm">${esc(r.name)}${badge}${best?`<span class="badge">${esc(t("rBest"))}</span>`:""}</div>
+      <div class="meta">${esc(t("rKm",{d:r.km.toFixed(1)}))}${r.d&&!r.fromOwn?` · ${esc(t("rPriceAt",{d:fmtDay(r.d)}))}${stale?` (${esc(t("rStale"))})`:""}`:""}</div>
+      ${r.own?`<div class="meta">${esc(t("rMine",{p:baht(num(r.own.price)),d:fmtDay(r.own.date)}))}</div>`:""}</div>
+      <div class="pr">${r.p>0?`<b>${baht(r.p)}</b><span class="meta">${esc(t("unitKg"))}</span>`:`<span class="meta">${esc(t("rNoPrice"))}</span>`}</div>
+      <div class="acts">${r.p>0?`<button type="button" class="use" data-use="${esc(r.id)}">${esc(t("rUse"))}</button>`:""}
+        <a href="https://www.google.com/maps/dir/?api=1&destination=${(+r.lat).toFixed(6)},${(+r.lon).toFixed(6)}" target="_blank" rel="noopener">${esc(t("rNav"))}</a>
+        ${tel?`<a href="tel:${esc(tel)}">${esc(t("rCall",{n:r.phone}))}</a>`:""}
+        ${r.src==="mine"?`<button type="button" data-rdel="${esc(r.id)}">${esc(t(rampDel===r.id?"delConfirm":"rDel"))}</button>`:""}</div></div>`}).join(""):`<div class="msg">${esc(t("rEmpty"))}</div>`;
+  document.querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>{const r=list.find(x=>x.id===b.dataset.use);
+    $("cPrice").value=r.p.toFixed(2);$("cPrice").dataset.touched="1";$("sRamp").value=r.id;if(plots.some(x=>x.id===p.id))$("cPlot").value=p.id;sAmtTouched=false;renderCalc();
+    $("rMsg").textContent=t("rUsed",{p:baht(r.p),n:r.name});$("calc").scrollIntoView({behavior:"smooth"});});
+  document.querySelectorAll("[data-rdel]").forEach(b=>b.onclick=()=>{const id=b.dataset.rdel;
+    if(rampDel===id){store.set("myRamps",store.get("myRamps",[]).filter(x=>x.id!==id));rampDel=null;}else rampDel=id;renderRamps();});
+  drawRampMap(p,list);
+}
+function drawRampMap(p,list){
+  if(!rmap||!window.L)return;
+  rLayer.clearLayers();
+  const plotIcon=L.divIcon({className:"pin",iconSize:[30,38],iconAnchor:[15,36],html:'<svg width="30" height="38" viewBox="0 0 36 46"><path d="M18 45C18 45 3 27 3 17a15 15 0 0 1 30 0c0 10-15 28-15 28z" fill="#217a46" stroke="#fff" stroke-width="2.5"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg>'});
+  L.marker([p.lat,p.lon],{icon:plotIcon,title:plotName(p)}).addTo(rLayer).bindTooltip(plotName(p));
+  const pts=[[p.lat,p.lon]];
+  list.slice(0,30).forEach((r,i)=>{const ic=L.divIcon({className:"",iconSize:[26,26],iconAnchor:[13,13],html:`<div class="rmark">${i+1}</div>`});
+    L.marker([+r.lat,+r.lon],{icon:ic,title:r.name}).addTo(rLayer).bindPopup(`<b>${esc(r.name)}</b><br>${r.p>0?esc(baht(r.p)+" "+t("unitKg")):esc(t("rNoPrice"))}<br>${esc(t("rKm",{d:r.km.toFixed(1)}))}`);
+    if(r.km<=30)pts.push([+r.lat,+r.lon]);});
+  if(newPin)pts.push(newPin);
+  if(pts.length>1)rmap.fitBounds(pts,{padding:[30,30],maxZoom:14});else rmap.setView([p.lat,p.lon],12);
+}
+function initRampMap(){
+  if(rmap){setTimeout(()=>rmap.invalidateSize(),50);return;}
+  if(!window.L){$("rmap").style.display="none";return;}
+  rmap=L.map("rmap").setView([plots[0].lat,plots[0].lon],12);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(rmap);
+  rLayer=L.layerGroup().addTo(rmap);
+  rmap.on("click",e=>{if(!$("addRampBox").open)return;setNewPin(e.latlng.lat,e.latlng.lng);});
+  setTimeout(()=>{rmap.invalidateSize();renderRamps();},60);
+}
+function setNewPin(la,lo){newPin=[+(+la).toFixed(6),+(+lo).toFixed(6)];
+  $("rCoord").textContent=t("rCoordTxt",{lat:newPin[0].toFixed(5),lon:newPin[1].toFixed(5)});
+  if(rmap){if(newMarker)newMarker.setLatLng(newPin);else newMarker=L.marker(newPin,{draggable:true}).addTo(rmap).on("dragend",()=>{const q=newMarker.getLatLng();setNewPin(q.lat,q.lng)});}}
+$("rCoord").textContent=t("rCoordNone");
+$("rPlot").onchange=renderRamps;
+$("rSortD").onclick=()=>{rampSort="dist";renderRamps();};$("rSortP").onclick=()=>{rampSort="price";renderRamps();};
+$("rGps").onclick=()=>{if(!navigator.geolocation){$("rMsg").textContent=t("gpsFail");return;}navigator.geolocation.getCurrentPosition(q=>{setNewPin(q.coords.latitude,q.coords.longitude);if(rmap)rmap.setView(newPin,15);},()=>{$("rMsg").textContent=t("gpsFail")},{enableHighAccuracy:true,timeout:15000});};
+$("rSave").onclick=()=>{
+  const name=$("rName").value.trim();
+  if(!name){$("rMsg").textContent=t("rNeedName");$("rName").focus();return;}
+  if(!newPin){$("rMsg").textContent=t("rPinFirst");return;}
+  const price=num($("rPrice").value);
+  const mine=store.get("myRamps",[]);mine.push({id:"r"+Date.now().toString(36),name,lat:newPin[0],lon:newPin[1],phone:$("rPhone").value.trim(),price:price>0?+price.toFixed(2):"",date:price>0?todayISO():""});
+  store.set("myRamps",mine);
+  $("rName").value="";$("rPhone").value="";$("rPrice").value="";newPin=null;if(newMarker){rmap.removeLayer(newMarker);newMarker=null;}
+  $("rCoord").textContent=t("rCoordNone");$("rMsg").textContent=t("rSaved");$("addRampBox").open=false;renderRamps();
+};
+
+// ---- บันทึก: สรุปรายเดือน/รายปี + ผลผลิตต่อไร่
+let incMode="month",incYear=new Date().getFullYear(),pendingDel=null,showAllInc=false;
+function renderIncome(){
+  const list=store.get("income",[]).slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+  const ym=todayISO().slice(0,7),yy=ym.slice(0,4),pick=f=>list.filter(f),sum=f=>pick(f).reduce((s,e)=>s+num(e.amount),0),kgs=f=>pick(f).reduce((s,e)=>s+num(e.kg),0);
+  $("incKpi").innerHTML=[["kThisMonth",short(sum(e=>e.date.startsWith(ym))),t("kTimes",{n:pick(e=>e.date.startsWith(ym)).length})],
+    ["kThisYear",short(sum(e=>e.date.startsWith(yy))),t("kTimes",{n:pick(e=>e.date.startsWith(yy)).length})],
+    ["kTonsYear",t("tonsU",{t:tons(kgs(e=>e.date.startsWith(yy)))}),""]].map(([k,v,s])=>`<div class="kpi"><span>${esc(t(k))}</span><b>${esc(v)}</b><span>${esc(s)}</span></div>`).join("");
+  const yrows=plots.filter(p=>num(p.rai)>0).map((p,i)=>{const kg=kgs(e=>e.plot===p.id&&e.date.startsWith(yy));return kg?`<div>${esc(t("yieldRow",{p:plotName(p),t:(kg/1000/num(p.rai)).toFixed(2)}))}</div>`:""}).join("");
+  $("yieldBox").innerHTML=yrows?yrows+`<div class="note" style="margin:0">${esc(t("yieldNote"))}</div>`:"";
+  $("segM").classList.toggle("on",incMode==="month");$("segY").classList.toggle("on",incMode==="year");
+  $("yearNav").style.display=incMode==="month"?"flex":"none";$("yLabel").textContent=yLabel(incYear);
+  let rows;
+  if(incMode==="month")rows=t("months").map((m,i)=>{const k=`${incYear}-${String(i+1).padStart(2,"0")}`,f=e=>e.date.startsWith(k);return {lbl:m,v:sum(f),n:pick(f).length,kg:kgs(f)}});
+  else{const ys=[...new Set(list.map(e=>e.date.slice(0,4)))].sort().reverse();if(!ys.length)ys.push(yy);rows=ys.map(y=>{const f=e=>e.date.startsWith(y);return {lbl:yLabel(+y),v:sum(f),n:pick(f).length,kg:kgs(f)}});}
+  const mx=Math.max(1,...rows.map(r=>r.v));
+  $("incBars").innerHTML=list.length?rows.map(r=>`<div class="brow${r.v?"":" zero"}"><span class="lbl">${esc(r.lbl)}</span><div class="track"><i style="width:${(r.v/mx*100).toFixed(1)}%"></i></div>${r.v?`<span class="val">${esc(t("barMeta",{v:short(r.v),t:tons(r.kg),n:r.n}))}</span>`:""}</div>`).join(""):`<div class="msg">${esc(t("incEmpty"))}</div>`;
+  $("csvBtn").style.display=list.length?"":"none";
+  const shown=showAllInc?list:list.slice(0,20);let cur="",html="";
+  for(const e of shown){const k=e.date.slice(0,7);if(k!==cur){cur=k;html+=`<div class="mhead">${esc(t("fullMonths")[+k.slice(5)-1]+" "+yLabel(+k.slice(0,4)))}</div>`;}
+    const pn=plots.find(p=>p.id===e.plot);
+    html+=`<div class="inc-row"><div><b>${esc(fmtDay(e.date))}</b> · ${esc(pn?plotName(pn):e.plotName)}<div class="meta">${esc(t("tonsU",{t:tons(num(e.kg))}))} · ${esc(baht(num(e.price)))} ${esc(t("unitKg"))}${e.rampName?` · ${esc(e.rampName)}`:""}${e.note?` · ${esc(e.note)}`:""}</div></div>
+      <div class="r"><div class="amt">${esc(baht(num(e.amount)))}</div><button type="button" class="del${pendingDel===e.id?" confirm":""}" data-del="${esc(e.id)}">${esc(t(pendingDel===e.id?"delConfirm":"delBtn"))}</button></div></div>`;}
+  if(list.length>shown.length)html+=`<button type="button" class="btn alt" id="incMore" style="width:100%;margin-top:8px">${esc(t("showAll",{n:list.length}))}</button>`;
+  $("incList").innerHTML=list.length?html:`<div class="msg">${esc(t("incEmpty"))}</div>`;
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{const id=b.dataset.del;if(pendingDel===id){store.set("income",store.get("income",[]).filter(x=>x.id!==id));pendingDel=null;}else pendingDel=id;renderIncome();});
+  if($("incMore"))$("incMore").onclick=()=>{showAllInc=true;renderIncome();};
+}
+$("segM").onclick=()=>{incMode="month";renderIncome();};$("segY").onclick=()=>{incMode="year";renderIncome();};
+$("yPrev").onclick=()=>{incYear--;renderIncome();};$("yNext").onclick=()=>{incYear++;renderIncome();};
+$("csvBtn").onclick=()=>{
+  const list=store.get("income",[]).slice().sort((a,b)=>a.date.localeCompare(b.date)),q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const head=["วันที่/date","แปลง/plot","น้ำหนัก กก./kg","ราคา บาท/กก./price","ค่าตัด+ขน บาท/ตัน/cut per ton","ค่าใช้จ่ายอื่น/other cost","รายรับ บาท/amount","ลานเท/ramp","หมายเหตุ/note"];
+  const rows=list.map(e=>{const pn=plots.find(p=>p.id===e.plot);return [e.date,pn?plotName(pn):e.plotName,e.kg,e.price,e.cutPerTon,e.other,e.amount,e.rampName||"",e.note].map(q).join(",")});
+  const blob=new Blob(["﻿"+[head.map(q).join(","),...rows].join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`kontadpalm-sales-${todayISO()}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+};
+
+// ---- แปลง: รายการ + ฟอร์ม + แผนที่
+let editId=plots[0].id,delPending=false;
+function renderPlotList(){
+  $("plotList").innerHTML=plots.map((p,i)=>`<div class="pitem"><div><b>${esc(plotName(p,i))}</b><div class="meta">${esc(num(p.rai)?p.rai+(LANG==="th"?" ไร่ · ":" rai · "):"")}${esc(t("lastCut",{d:fmtDay(p.last),n:p.interval}))}</div></div>
+    <button type="button" class="btn ${p.id===editId?"":"alt "}sm" data-edit="${esc(p.id)}">${esc(LANG==="th"?"แก้ไข":"Edit")}</button></div>`).join("");
+  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editId=b.dataset.edit;delPending=false;fillPlotForm();renderPlotList();$("plotForm").scrollIntoView({behavior:"smooth"});});
+  fillPlotSelect();
+}
+function fillPlotForm(){
+  const p=plots.find(x=>x.id===editId)||{id:null,name:"",lat:plots[0]?.lat??7.5563,lon:plots[0]?.lon??99.6114,rai:"",interval:15,last:todayISO()};
+  $("editTitle").textContent=p.id?t("editPlot"):t("newPlot");
+  $("fName").value=p.name;$("fName").placeholder=t("plotN",{n:p.id?plots.indexOf(p)+1:plots.length+1});
+  $("fRai").value=p.rai;$("fInt").value=p.interval;$("fLast").value=p.last;$("fLat").value=p.lat;$("fLon").value=p.lon;
+  $("delPlot").style.display=p.id&&plots.length>1?"":"none";$("delPlot").textContent=t("delPlot");$("delPlot").classList.remove("confirm");
+  showCoord();if(marker){marker.setLatLng([+p.lat,+p.lon]);map.setView([+p.lat,+p.lon],15);}
+}
+$("addPlot").onclick=()=>{editId=null;delPending=false;fillPlotForm();renderPlotList();$("plotForm").scrollIntoView({behavior:"smooth"});};
+$("plotForm").onsubmit=e=>{e.preventDefault();
+  const la=+$("fLat").value,lo=+$("fLon").value,iv=Math.round(num($("fInt").value));
+  if(!okCoord(la,lo)){$("manualBox").open=true;$("fLat").focus();return;}
+  if(!(iv>=5&&iv<=60)){$("fInt").focus();return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test($("fLast").value)){$("fLast").focus();return;}
+  const data={name:$("fName").value.trim(),lat:la,lon:lo,rai:num($("fRai").value)||"",interval:iv,last:$("fLast").value};
+  if(editId){Object.assign(plots.find(x=>x.id===editId),data);}else{editId="p"+Date.now().toString(36);plots.push({id:editId,...data});}
+  store.set("plots",plots);$("mMsg").textContent=t("plotSaved");renderPlotList();loadAll();
+};
+$("delPlot").onclick=()=>{if(!delPending){delPending=true;$("delPlot").textContent=t("delConfirm");$("delPlot").classList.add("confirm");return;}
+  plots=plots.filter(x=>x.id!==editId);store.set("plots",plots);editId=plots[0].id;delPending=false;fillPlotForm();renderPlotList();loadAll();};
+let map=null,marker=null,layers=null,satOn=true;
+function showCoord(){const la=+$("fLat").value,lo=+$("fLon").value;$("mCoord").textContent=okCoord(la,lo)?t("mCoord",{lat:la.toFixed(5),lon:lo.toFixed(5)}):t("mBadCoord");}
+function setPin(la,lo,pan){la=+(+la).toFixed(6);lo=+(+lo).toFixed(6);if(!okCoord(la,lo))return;$("fLat").value=la;$("fLon").value=lo;showCoord();if(marker){marker.setLatLng([la,lo]);if(pan)map.setView([la,lo],Math.max(map.getZoom(),16));}}
+function setLayer(){if(!map)return;const[a,b]=satOn?[layers.sat,layers.osm]:[layers.osm,layers.sat];map.removeLayer(b);a.addTo(map);$("mLayer").textContent=t(satOn?"mMap":"mSat");}
+function initMap(){
+  if(map){setTimeout(()=>map.invalidateSize(),50);return;}
+  if(!window.L){$("mMsg").textContent=t("mOffline");$("map").style.display="none";$("manualBox").open=true;return;}
+  const la=+$("fLat").value||7.5563,lo=+$("fLon").value||99.6114;
+  map=L.map("map").setView([la,lo],15);
+  layers={osm:L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}),
+    sat:L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,attribution:"Imagery © Esri"})};
+  let ok=false;for(const k of["osm","sat"]){layers[k].on("tileload",()=>{ok=true});layers[k].on("tileerror",()=>{if(!ok)$("mMsg").textContent=t("mOffline")});}
+  setLayer();
+  const icon=L.divIcon({className:"pin",iconSize:[36,46],iconAnchor:[18,44],html:'<svg width="36" height="46" viewBox="0 0 36 46"><path d="M18 45C18 45 3 27 3 17a15 15 0 0 1 30 0c0 10-15 28-15 28z" fill="#e0682b" stroke="#fff" stroke-width="2.5"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg>'});
+  marker=L.marker([la,lo],{draggable:true,icon}).addTo(map);
+  marker.on("dragend",()=>{const p=marker.getLatLng();setPin(p.lat,p.lng)});
+  map.on("click",e=>setPin(e.latlng.lat,e.latlng.lng));
+  setTimeout(()=>map.invalidateSize(),50);
+}
+function parseCoords(s){const m=s.match(/(?:@|q=|ll=|query=|^|\s)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);return m?[+m[1],+m[2]]:null;}
+async function searchPlace(){
+  const q=$("mSearch").value.trim();if(!q)return;const c=parseCoords(q);
+  if(c&&okCoord(c[0],c[1])){setPin(c[0],c[1],true);$("mMsg").textContent="";return;}
+  if(/goo\.gl|maps\.app/.test(q)){$("mMsg").textContent=t("mShort");return;}
+  $("mMsg").textContent=t("mSearching");
+  try{const r=await fetch("https://nominatim.openstreetmap.org/search?"+new URLSearchParams({format:"json",limit:1,countrycodes:"th","accept-language":LANG,q}));const j=await r.json();
+    if(!j.length){$("mMsg").textContent=t("mNotFound");return;}setPin(j[0].lat,j[0].lon,true);if(map)map.setView([+j[0].lat,+j[0].lon],15);
+    $("mMsg").textContent=t("mFound",{n:j[0].display_name.split(",").slice(0,3).join(",")});}catch{$("mMsg").textContent=t("mOffline");}
+}
+$("mGo").onclick=searchPlace;$("mSearch").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();searchPlace();}};
+$("mLayer").onclick=()=>{satOn=!satOn;setLayer();};
+for(const id of["fLat","fLon"])$(id).oninput=()=>{const la=+$("fLat").value,lo=+$("fLon").value;showCoord();if(marker&&okCoord(la,lo)){marker.setLatLng([la,lo]);map.panTo([la,lo]);}};
+$("gps").onclick=()=>{if(!navigator.geolocation){$("mMsg").textContent=t("gpsFail");return;}navigator.geolocation.getCurrentPosition(p=>{setPin(p.coords.latitude,p.coords.longitude,true);$("mMsg").textContent="";},()=>{$("mMsg").textContent=t("gpsFail")},{enableHighAccuracy:true,timeout:15000});};
+
+// ---- ทั่วไป
+function renderAll(){renderHeader();renderToday();renderDays();fillPlotSelect();renderCalc();renderRamps();}
+function show(v){document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+  if(v==="log"){incYear=new Date().getFullYear();pendingDel=null;renderIncome();}
+  if(v==="set"){fillPlotForm();initMap();}
+  if(v==="price"){initRampMap();renderRamps();}
+  scrollTo(0,0);}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+$("refresh").onclick=()=>{demoMode=false;loadAll();loadPrices();};
+$("demo").onclick=()=>{demoMode=true;loadAll();show("today");};
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone,isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+let deferred=null;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferred=e;if(!standalone)$("installBox").style.display="block";});
+if(isIOS&&!standalone){$("installBox").style.display="block";$("installBtn").style.display="none";}
+$("installBtn").onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice.catch(()=>{});deferred=null;$("installBox").style.display="none";};
+function applyLang(){
+  document.documentElement.lang=LANG;document.title=t("title");
+  document.querySelectorAll("[data-i18n]").forEach(el=>{el.textContent=t(el.dataset.i18n)});
+  $("langBtn").textContent=t("switchTo");$("langBtn").setAttribute("aria-label",t("switchAria"));$("langSel").value=LANG;
+  $("mSearch").placeholder=t("mSearchPh");if(isIOS&&!standalone)$("installHint").textContent=t("installIOS");
+  $("mLayer").textContent=t(satOn?"mMap":"mSat");
+  renderPlotList();fillPlotForm();if(mainWx())renderAll();renderPrices();renderIncome();renderRamps();
+  if(!newPin)$("rCoord").textContent=t("rCoordNone");
+}
+$("langBtn").onclick=()=>{LANG=LANG==="th"?"en":"th";try{localStorage.setItem("lang",LANG)}catch{}applyLang();};
+$("langSel").onchange=e=>{LANG=e.target.value;try{localStorage.setItem("lang",LANG)}catch{}applyLang();};
+addEventListener("online",()=>{loadAll();loadPrices();});
+applyLang();loadPrices();loadAll();loadRamps();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>จัดการลานเท — คนตัดปาล์ม</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai+Looped:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* หน้าสำหรับผู้ดูแล: รวบรวมรายชื่อลานเทและราคาแต่ละวัน → ได้ข้อความ ramps.json ไปวางใน GitHub */
+:root{--leaf:#b5420f;--line:#f0e2d4;--muted:#5f5148}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff8f1;color:#17201b;font:16px/1.55 "IBM Plex Sans Thai Looped",system-ui,sans-serif}
+header{background:linear-gradient(180deg,#7a2a0c,#b5420f);color:#fff;padding:20px 18px}
+h1{margin:0;font-size:24px}header p{margin:2px 0 0;font-size:14px;color:#ffe6d2}
+main{max-width:640px;margin:0 auto;padding:16px 14px 40px;display:grid;gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:10px}
+label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+input{font:inherit;font-size:16px;padding:9px 11px;border:1px solid #cfd8cc;border-radius:11px;min-height:44px;color:#17201b;background:#fff;width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{background:var(--leaf);color:#fff;border:0;border-radius:12px;min-height:46px;font:inherit;font-weight:600;padding:8px 14px}
+.btn.alt{background:#fff;color:var(--leaf);border:1px solid var(--leaf)}
+#map{height:280px;border-radius:12px;border:1px solid var(--line)}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.item:last-child{border-bottom:0}.item .meta{font-size:14px;color:var(--muted)}
+.item input{max-width:110px;min-height:40px}
+.acts{display:flex;gap:6px}.acts button{min-height:40px;font:inherit;font-size:14px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:4px 10px}
+textarea{width:100%;min-height:200px;font:13px/1.45 ui-monospace,Menlo,monospace;border:1px solid #cfd8cc;border-radius:12px;padding:10px}
+.ok{color:#157a45;font-weight:600}
+</style>
+</head>
+<body>
+<header><h1>จัดการลานเทและราคา</h1><p>สำหรับผู้ดูแลแอป "คนตัดปาล์ม" · ข้อมูลที่บันทึกที่นี่ ชาวสวนทุกคนจะเห็น</p></header>
+<main>
+  <div class="card">
+    <b>ราคาวันนี้ของแต่ละลานเท</b>
+    <div class="meta" style="font-size:14px;color:var(--muted)">โทรหรือดูป้ายราคาของลานเท แล้วกรอกราคาวันนี้ ช่องที่เว้นว่างจะใช้ราคาเดิม</div>
+    <label>วันที่ของราคา<input type="date" id="pDate"></label>
+    <div id="list"></div>
+  </div>
+  <form class="card" id="f" onsubmit="return false">
+    <b id="fTitle">เพิ่มลานเท</b>
+    <label>ชื่อลานเท<input id="name" maxlength="50"></label>
+    <div class="row"><label>เบอร์โทร<input id="phone" inputmode="tel"></label><label>ราคาวันนี้ (บาท/กก.)<input id="price" inputmode="decimal"></label></div>
+    <div style="font-size:14px;color:var(--muted)">แตะแผนที่เพื่อวางหมุดตำแหน่งลานเท</div>
+    <div id="map"></div>
+    <div class="row"><label>ละติจูด<input id="lat" inputmode="decimal"></label><label>ลองจิจูด<input id="lon" inputmode="decimal"></label></div>
+    <div class="row"><button type="button" class="btn" id="save">บันทึกลานเท</button><button type="button" class="btn alt" id="clear">ล้างฟอร์ม</button></div>
+  </form>
+  <div class="card">
+    <b>ข้อความสำหรับไฟล์ ramps.json</b>
+    <textarea id="out" readonly></textarea>
+    <button class="btn" id="copy" type="button">คัดลอกข้อความ</button>
+    <div id="msg" class="ok" aria-live="polite"></div>
+    <ol style="margin:0;padding-left:20px;font-size:15px">
+      <li>เปิด repository <b>kontadpalm</b> ใน GitHub แล้วกดไฟล์ <b>ramps.json</b></li>
+      <li>กดรูปดินสอ ลบข้อความเดิมทั้งหมด แล้ววางข้อความที่คัดลอก</li>
+      <li>กด <b>Commit changes</b> ภายใน 1–2 นาที ชาวสวนจะเห็นราคาใหม่</li>
+    </ol>
+  </div>
+</main>
+<script src="lib/leaflet.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const n=v=>{const x=parseFloat(String(v).replace(/,/g,""));return isFinite(x)?Math.round(x*100)/100:null};
+const today=(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`})();
+let ramps=[],editId=null,map=null,marker=null;
+$("pDate").value=today;
+function renderList(){
+  $("list").innerHTML=ramps.length?ramps.map(r=>`<div class="item"><div><b>${esc(r.name)}</b><div class="meta">เดิม ${r.price?esc(r.price)+" บาท ("+esc(r.date||"-")+")":"ยังไม่มีราคา"}${r.phone?" · "+esc(r.phone):""}</div></div>
+    <input inputmode="decimal" placeholder="ราคาวันนี้" data-p="${esc(r.id)}" aria-label="ราคาวันนี้ของ ${esc(r.name)}">
+    <div class="acts" style="grid-column:1/-1"><button type="button" data-e="${esc(r.id)}">แก้ไข</button><button type="button" data-d="${esc(r.id)}">ลบ</button></div></div>`).join("")
+    :`<div style="color:var(--muted)">ยังไม่มีลานเท เพิ่มได้ในฟอร์มด้านล่าง</div>`;
+  document.querySelectorAll("[data-p]").forEach(i=>i.oninput=build);
+  document.querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>{const r=ramps.find(x=>x.id===b.dataset.e);editId=r.id;$("fTitle").textContent="แก้ไข: "+r.name;
+    $("name").value=r.name;$("phone").value=r.phone||"";$("price").value=r.price||"";$("lat").value=r.lat;$("lon").value=r.lon;pin(r.lat,r.lon,true);$("f").scrollIntoView({behavior:"smooth"});});
+  document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{if(b.dataset.armed){ramps=ramps.filter(x=>x.id!==b.dataset.d);renderList();build();}else{b.dataset.armed=1;b.textContent="แตะอีกครั้งเพื่อลบ";}});
+}
+function build(){
+  const d=$("pDate").value||today;
+  const out=ramps.map(r=>{const i=document.querySelector(`[data-p="${CSS.escape(r.id)}"]`),p=i?n(i.value):null;return p>0?{...r,price:p,date:d}:r;});
+  $("out").value=JSON.stringify({updated:d,note:"รายชื่อลานเทที่ผู้ดูแลรวบรวม แก้ไขด้วยหน้า ramp-admin.html",ramps:out},null,2);
+}
+function pin(la,lo,pan){la=+la;lo=+lo;if(!isFinite(la)||!isFinite(lo))return;$("lat").value=la.toFixed(6);$("lon").value=lo.toFixed(6);
+  if(map){if(marker)marker.setLatLng([la,lo]);else marker=L.marker([la,lo],{draggable:true}).addTo(map).on("dragend",()=>{const q=marker.getLatLng();pin(q.lat,q.lng)});if(pan)map.setView([la,lo],14);}}
+if(window.L){map=L.map("map").setView([7.5563,99.6114],10);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);map.on("click",e=>pin(e.latlng.lat,e.latlng.lng));}
+for(const id of["lat","lon"])$(id).oninput=()=>pin($("lat").value,$("lon").value);
+$("save").onclick=()=>{
+  const name=$("name").value.trim(),la=n($("lat").value),lo=n($("lon").value);
+  if(!name||la==null||lo==null){$("msg").textContent="ใส่ชื่อและวางหมุดตำแหน่งก่อน";return;}
+  const p=n($("price").value),data={name,lat:+(+$("lat").value).toFixed(6),lon:+(+$("lon").value).toFixed(6),phone:$("phone").value.trim(),price:p>0?p:"",date:p>0?($("pDate").value||today):""};
+  if(editId){const r=ramps.find(x=>x.id===editId);if(!(p>0)){data.price=r.price;data.date=r.date;}Object.assign(r,data);}else ramps.push({id:"ramp"+Date.now().toString(36),...data});
+  $("clear").onclick();renderList();build();$("msg").textContent="บันทึกลานเทแล้ว อย่าลืมคัดลอกไปวางใน GitHub";
+};
+$("clear").onclick=()=>{editId=null;$("fTitle").textContent="เพิ่มลานเท";for(const id of["name","phone","price","lat","lon"])$(id).value="";if(marker){map.removeLayer(marker);marker=null;}};
+$("pDate").oninput=build;
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("out").value);$("msg").textContent="คัดลอกแล้ว";}catch{$("out").select();$("msg").textContent="กดค้างที่ข้อความแล้วเลือกคัดลอก";}};
+fetch("ramps.json",{cache:"no-store"}).then(r=>r.json()).then(j=>{ramps=Array.isArray(j.ramps)?j.ramps:[];renderList();build();}).catch(()=>{renderList();build();});
+}
+</script>
+</body>
+</html>
