@@ -1,8 +1,8 @@
 // Service worker: เก็บตัวแอปไว้ในเครื่อง ให้เปิดได้แม้ไม่มีสัญญาณ
 // แก้ VERSION ทุกครั้งที่อัปเดตไฟล์ เพื่อให้เครื่องผู้ใช้โหลดของใหม่
-const VERSION = "kontadpalm-v4";
+const VERSION = "kontadpalm-v5";
 const SHELL = ["./", "./index.html", "./manifest.json", "./prices.json", "./ramps.json",
-  "./icons/icon-192.png", "./lib/leaflet.js", "./lib/leaflet.css", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+  "./icons/icon-192.png", "./img/ffb-header.jpg", "./lib/leaflet.js", "./lib/leaflet.css", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
