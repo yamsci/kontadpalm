@@ -1,19 +1,19 @@
 {
-  "updated": "2026-12-15",
+  "updated": "2026-12-17",
   "source": "ราคาเกษตร (rakakaset.com) อ้างอิงสำนักงานเศรษฐกิจการเกษตร",
   "source_en": "Rakakaset.com (ref. Office of Agricultural Economics)",
   "source_url": "https://rakakaset.com/ปาล์มน้ำมัน/",
-  "fetched_at": "2026-12-16T10:58+07:00",
+  "fetched_at": "2026-12-17T17:02+07:00",
   "auto": true,
   "items": [
     {
       "id": "ffb",
       "name": "ปาล์มทะลาย (15 กก. ขึ้นไป)",
       "name_en": "Fresh fruit bunches (15 kg+)",
-      "price": 7.57,
-      "low": 6.9,
-      "high": 8.2,
-      "change": 0.09
+      "price": 7.7,
+      "low": 7.1,
+      "high": 8.4,
+      "change": 0.13
     }
   ]
 }
