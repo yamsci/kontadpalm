@@ -1,9 +1,9 @@
 {
-  "updated": "2026-12-22",
+  "updated": "2026-12-25",
   "source": "ราคาเกษตร (rakakaset.com) อ้างอิงสำนักงานเศรษฐกิจการเกษตร",
   "source_en": "Rakakaset.com (ref. Office of Agricultural Economics)",
   "source_url": "https://rakakaset.com/ปาล์มน้ำมัน/",
-  "fetched_at": "2026-12-22T17:03+07:00",
+  "fetched_at": "2026-12-25T17:00+07:00",
   "auto": true,
   "items": [
     {
@@ -13,7 +13,7 @@
       "price": 7.95,
       "low": 7.5,
       "high": 8.5,
-      "change": 0.08
+      "change": 0.0
     }
   ]
 }
